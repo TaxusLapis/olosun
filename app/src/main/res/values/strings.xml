@@ -103,4 +103,7 @@
     <string name="voice_picture">Voice spread</string>
     <string name="left">left</string>
     <string name="right">right</string>
+    <string name="loop">Loop</string>
+    <string name="decrease">Decrease %1$s</string>
+    <string name="increase">Increase %1$s</string>
 </resources>

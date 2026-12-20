@@ -1,5 +1,6 @@
 package io.github.taxuslapis.olosun
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -111,5 +112,20 @@ class SongTest {
         assertThrows(Exception::class.java) { store.load("kaputt") }
         assertNull(ProjectStore.cleanName(" ../ "))
         assertEquals("a b", ProjectStore.cleanName("a/ b"))
+    }
+
+    @Test fun aLoopSnapsToWholeBarsAndKeepsAtLeastOne() {
+        assertEquals(Loop(0, 2 * BAR), Song().setLoop(100, 500).loop)
+        assertEquals(Loop(BAR, 2 * BAR), Song().setLoop(400, 400).loop)
+        assertEquals(Loop(BAR, 3 * BAR), Song().setLoop(3 * BAR - 1, BAR + 1).loop) // dragged backwards
+        assertEquals(Loop(0, BAR), Song().setLoop(-500, -10).loop)
+    }
+
+    @Test fun theLoopIsSavedAndBrokenOnesAreDropped() {
+        val song = Song().setLoop(0, 4 * BAR).copy(loop = Loop(0, 4 * BAR, on = false))
+        assertEquals(song.loop, songFromJson(song.toJson()).loop)
+        assertNull(songFromJson(Song().toJson()).loop)
+        val broken = Song().toJson().put("loop", JSONObject().put("start", 500).put("end", 100).put("on", true))
+        assertNull(songFromJson(broken).loop)
     }
 }

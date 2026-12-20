@@ -33,6 +33,7 @@ public:
     void setParam(int track, int param, float value);  // a knob of the built-in synth
     void setWave(int track, int oscillator, std::shared_ptr<const Wavetable> table);  // null removes it
     void setTempo(int bpm) { tempo_ = bpm; }
+    void setLoop(int start, int end) { loopStart_ = start; loopEnd_ = end; }  // no loop unless end > start
     void play(int fromTick);
     void stop() { play(-1); }
     void preview(int track, int key) { preview_ = track << 8 | key; }
@@ -57,6 +58,7 @@ private:
     bool hasPending_ = false;
 
     std::atomic<int> tempo_{120};
+    std::atomic<int> loopStart_{0}, loopEnd_{0};
     std::array<std::array<std::atomic<float>, Synth::kParamCount>, kTracks> params_;
     // waves change hands under lock_; the replaced table waits in pendingWave_ to be freed by the control thread
     std::array<std::shared_ptr<const Wavetable>, kTracks * 2> pendingWave_;

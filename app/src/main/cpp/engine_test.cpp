@@ -89,6 +89,33 @@ static void run(char **argv, bool plugin) {
     l = play(engine, 0.1);
     CHECK(l.left < quiet, l.left);
 
+    // a loop: two beats (one second) that repeat, a note at the start of each pass
+    engine.setNotes({{{0, 60, 0.8f}, {48, 60, 0}}, {}});
+    engine.setLoop(0, 192);
+    engine.play(0);
+    play(engine, 0.7);  // the first pass: the note has long ended
+    l = play(engine, 0.3);
+    CHECK(l.left < quiet, l.left);
+    l = play(engine, 0.2);  // 1.0 s to 1.2 s: the second pass has started the note again
+    CHECK(l.left > 0.02, l.left);
+    CHECK(std::abs(engine.position() - 38) <= 3, engine.position());
+    // a note that is still held at the end of the loop is cut off there, and nothing hangs afterwards
+    engine.setNotes({{{0, 60, 0.8f}, {2000, 60, 0}}, {}});
+    engine.play(0);
+    play(engine, 2.5);
+    engine.setLoop(0, 0);
+    engine.stop();
+    play(engine, 3.0);
+    l = play(engine, 0.1);
+    CHECK(l.left < quiet, l.left);
+    // without a loop the song runs on past the old end
+    engine.setNotes({{{0, 60, 0.8f}, {48, 60, 0}}, {}});
+    engine.play(0);
+    play(engine, 1.2);
+    CHECK(engine.position() > 200, engine.position());
+    engine.stop();
+    play(engine, 3.0);
+
     if (!plugin) {  // a knob reaches the synth of its own track
         engine.setParam(0, Synth::kVolume, 0);
         engine.preview(0, 64);

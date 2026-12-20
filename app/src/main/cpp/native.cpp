@@ -113,6 +113,9 @@ JNI(void, setWave)(JNIEnv *env, jobject, jint track, jint oscillator, jfloatArra
 JNI(void, setTempo)(JNIEnv *, jobject, jint bpm) {
     if (audio) audio->engine.setTempo(bpm);
 }
+JNI(void, setLoop)(JNIEnv *, jobject, jint start, jint end) {
+    if (audio) audio->engine.setLoop(start, end);
+}
 JNI(void, play)(JNIEnv *, jobject, jint fromTick) {
     if (audio) audio->engine.play(fromTick);
 }

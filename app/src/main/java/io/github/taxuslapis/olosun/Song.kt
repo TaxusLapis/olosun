@@ -32,12 +32,16 @@ data class Track(
 /** A note on ([velocity] > 0) or off at an absolute [tick]. */
 data class Event(val tick: Int, val pitch: Int, val velocity: Float)
 
+/** A range of whole bars that repeats while playing; [end] is after the last bar. */
+data class Loop(val start: Int, val end: Int, val on: Boolean = true)
+
 data class Song(
     val tempo: Int = 120,
     val keyRoot: Int = 0,
     val minor: Boolean = false,
     val master: Float = 0.8f,
     val tracks: List<Track> = emptyList(),
+    val loop: Loop? = null,
 )
 
 fun Song.track(id: Int) = tracks.firstOrNull { it.id == id }
@@ -49,6 +53,13 @@ fun Song.updateTrack(id: Int, change: (Track) -> Track) =
 fun Song.addTrack(name: String, kind: Kind) =
     if (tracks.size >= MAX_TRACKS) this
     else copy(tracks = tracks + Track((tracks.maxOfOrNull { it.id } ?: 0) + 1, name, kind))
+
+/** Dragged from [from] to [to], in either direction: snapped outwards to whole bars, at least one. */
+fun Song.setLoop(from: Int, to: Int): Song {
+    val low = minOf(from, to).coerceAtLeast(0) / BAR * BAR
+    val high = (maxOf(from, to).coerceAtLeast(0) + BAR - 1) / BAR * BAR
+    return copy(loop = Loop(low, maxOf(high, low + BAR)))
+}
 
 fun Song.removeTrack(id: Int) = copy(tracks = tracks.filterNot { it.id == id })
 

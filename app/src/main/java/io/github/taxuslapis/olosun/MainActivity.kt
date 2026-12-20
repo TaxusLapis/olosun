@@ -161,6 +161,10 @@ private fun Transport(daw: Daw) {
         TextKey(stringResource(if (song.minor) R.string.minor else R.string.major)) {
             daw.edit { it.copy(minor = !it.minor) }
         }
+        Spacer(Modifier.width(16.dp))
+        TextKey(stringResource(R.string.loop), on = song.loop?.on == true) {
+            daw.edit { it.copy(loop = it.loop?.let { l -> l.copy(on = !l.on) } ?: Loop(0, maxOf(it.end(), BAR))) }
+        }
         Spacer(Modifier.weight(1f))
         TextKey(daw.project) { projects = true }
     }

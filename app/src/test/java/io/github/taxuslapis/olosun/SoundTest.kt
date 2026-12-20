@@ -70,4 +70,22 @@ class SoundTest {
         old.getJSONArray("tracks").getJSONObject(0).remove("sound")
         assertEquals(Sound(), songFromJson(old).tracks[0].sound)
     }
+
+    @Test fun oneStepMovesTheValueByItsOwnUnit() {
+        assertEquals(8f, SynthParam.OSC2_SEMI.step(7f, 1), 1e-4f)
+        assertEquals(-3f, SynthParam.OSC2_SEMI.step(-2f, -1), 1e-4f)
+        assertEquals(8f, SynthParam.OSC2_FINE.step(7f, 1), 1e-3f)       // cents
+        assertEquals(0.51f, SynthParam.SUB.step(0.5f, 1), 1e-4f)         // one percent
+        assertEquals(3f, SynthParam.UNISON.step(2f, 1), 1e-4f)
+        assertEquals(2.1f, SynthParam.ENV_AMOUNT.step(2f, 1), 1e-3f)     // a tenth of an octave
+    }
+
+    @Test fun stepsStopAtTheEndsAndStayOnTheGrid() {
+        assertEquals(1f, SynthParam.SUB.step(1f, 3), 0f)
+        assertEquals(0f, SynthParam.SUB.step(0.02f, -5), 0f)
+        assertEquals(0.19f, SynthParam.SUB.step(0.1799f, 1), 1e-4f)      // snaps to the grid first
+        val up = SynthParam.F1_CUTOFF.step(2500f, 1)
+        assertEquals(true, up > 2500f && up < 2800f)                     // about 3 % on a logarithmic knob
+        assertEquals(true, SynthParam.F1_CUTOFF.step(up, -1) in 2400f..2600f)
+    }
 }

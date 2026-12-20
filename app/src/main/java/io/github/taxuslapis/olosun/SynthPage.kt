@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +37,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -41,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -136,7 +143,7 @@ private fun Oscillators(daw: Daw, editor: Editor) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Oscillator(daw, editor, 0)
         Oscillator(daw, editor, 1)
-        Column(Modifier.width(208.dp)) {
+        Column(Modifier.width(272.dp)) {
             Heading(stringResource(R.string.mix))
             Row {
                 Knob(editor, P.OSC_MIX, R.string.osc_mix) { "${(100 - it * 100).roundToInt()} : ${(it * 100).roundToInt()}" }
@@ -264,7 +271,7 @@ private fun Unison(editor: Editor) {
     val color = trackColor(editor.track.id)
     val label = stringResource(R.string.voice_picture)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.width(288.dp)) {
+        Column(Modifier.width(400.dp)) {
             Heading(stringResource(R.string.unison))
             Row {
                 Knob(editor, P.UNISON, R.string.voices, steps = true) { "${it.roundToInt()}" }
@@ -310,7 +317,7 @@ private fun Filters(editor: Editor) {
                 FilterView(editor, editor.sound[mode].roundToInt(), editor.sound[cutoff], editor.sound[reso])
             }
         }
-        Column(Modifier.width(208.dp)) {
+        Column(Modifier.width(272.dp)) {
             Heading(stringResource(R.string.together))
             Choice(editor, P.ROUTING, listOf(R.string.serial, R.string.parallel))
             Row {
@@ -451,6 +458,8 @@ private fun Knob(editor: Editor, param: P, name: Int, steps: Boolean, format: (F
     val color = trackColor(editor.track.id)
     var shown by remember(value) { mutableFloatStateOf(value) }
     var start by remember { mutableFloatStateOf(0f) }
+    var carry by remember { mutableFloatStateOf(0f) } // finger travel not yet turned into whole steps
+    val stepPx = with(LocalDensity.current) { 60.dp.toPx() }
     val latest by rememberUpdatedState(editor)
     fun turn(to: Float) {
         shown = if (steps) to.roundToInt().toFloat() else to
@@ -462,18 +471,42 @@ private fun Knob(editor: Editor, param: P, name: Int, steps: Boolean, format: (F
         override fun dragStart(at: Offset) { start = param.position(shown) }
         override fun drag(total: Offset) = turn(param.value(start - total.y / 600f))
         override fun dragEnd() = commit()
+        // two fingers: up or down, one step for every stretch of travel
+        override fun transform(centre: Offset, pan: Offset, zoom: Float) {
+            carry -= pan.y
+            val steps = (carry / stepPx).toInt()
+            if (steps == 0) return
+            carry -= steps * stepPx
+            turn(param.step(shown, steps))
+        }
+        override fun transformEnd() { carry = 0f; commit() }
     }
-    Column(Modifier.width(96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(
-            Modifier.size(72.dp).touch(touch).semantics {
-                contentDescription = label
-                progressBarRangeInfo = ProgressBarRangeInfo(param.position(shown), 0f..1f)
-                setProgress { p -> turn(param.value(p)); commit(); true }
-            },
-        ) { dial(param.position(shown), color) }
+    fun nudge(n: Int) { turn(param.step(shown, n)); commit() }
+    Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StepKey(R.drawable.ic_minus, stringResource(R.string.decrease, label)) { nudge(-1) }
+            Canvas(
+                Modifier.size(72.dp).touch(touch).semantics {
+                    contentDescription = label
+                    progressBarRangeInfo = ProgressBarRangeInfo(param.position(shown), 0f..1f)
+                    setProgress { p -> turn(param.value(p)); commit(); true }
+                },
+            ) { dial(param.position(shown), color) }
+            StepKey(R.drawable.ic_plus, stringResource(R.string.increase, label)) { nudge(1) }
+        }
         Text(label, color = Dim, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
         Text(format(shown), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
+}
+
+/** A narrow tall key beside a knob: one tap, one step. */
+@Composable
+private fun StepKey(icon: Int, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.width(28.dp).height(56.dp).clip(RoundedCornerShape(2.dp)).background(RowLight)
+            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(painterResource(icon), null, Modifier.size(16.dp), tint = Ink) }
 }
 
 private fun DrawScope.dial(position: Float, color: androidx.compose.ui.graphics.Color) {

@@ -66,6 +66,8 @@ fun Timeline(daw: Daw, modifier: Modifier = Modifier) {
     var scrollY by remember { mutableFloatStateOf(0f) }
     var view by remember { mutableStateOf(IntSize.Zero) }
     var drag by remember { mutableStateOf<ClipDrag?>(null) }
+    var loopFrom by remember { mutableStateOf<Int?>(null) } // set while a finger draws a loop in the ruler
+    var loopTo by remember { mutableStateOf(0) }
     var scrollFrom by remember { mutableStateOf(Offset.Zero) }
     var menu by remember { mutableStateOf<Triple<Int, Int, Offset>?>(null) } // track, clip, where
 
@@ -113,6 +115,8 @@ fun Timeline(daw: Daw, modifier: Modifier = Modifier) {
         }
 
         override fun dragStart(at: Offset) {
+            loopFrom = if (at.y < ruler) tickAt(at.x) else null
+            loopTo = loopFrom ?: 0
             scrollFrom = Offset(scrollX, shownY)
             drag = clipAt(at)?.let { (track, clip) ->
                 val right = clip.end * perTick - scrollX
@@ -124,6 +128,7 @@ fun Timeline(daw: Daw, modifier: Modifier = Modifier) {
 
         override fun drag(total: Offset) {
             val active = drag
+            loopFrom?.let { loopTo = it + (total.x / perTick).roundToInt(); return }
             if (active == null) {
                 scrollX = (scrollFrom.x - total.x).coerceIn(0f, maxX())
                 scrollY = (scrollFrom.y - total.y).coerceIn(0f, maxY)
@@ -138,6 +143,8 @@ fun Timeline(daw: Daw, modifier: Modifier = Modifier) {
         }
 
         override fun dragEnd() {
+            loopFrom?.let { from -> daw.edit { it.setLoop(from, loopTo) } }
+            loopFrom = null
             drag?.let { d ->
                 daw.edit {
                     if (d.resize) it.resizeClip(d.trackId, d.clip.id, d.length)
@@ -181,6 +188,16 @@ fun Timeline(daw: Daw, modifier: Modifier = Modifier) {
                         val y = ruler + (i + 1) * row - shownY
                         drawLine(Line, Offset(0f, y), Offset(size.width, y))
                     }
+                }
+                // the loop: a band in the ruler, edges and a faint tint over the lanes
+                val shownLoop = loopFrom?.let { Song().setLoop(it, loopTo).loop } ?: song.loop
+                shownLoop?.let { loop ->
+                    val x0 = loop.start * perTick - scrollX
+                    val x1 = loop.end * perTick - scrollX
+                    val on = loop.on || loopFrom != null
+                    drawRect(Ink.copy(alpha = if (on) 0.25f else 0.1f), Offset(x0, 0f), Size(x1 - x0, ruler))
+                    if (on) drawRect(Ink.copy(alpha = 0.05f), Offset(x0, ruler), Size(x1 - x0, size.height - ruler))
+                    for (x in listOf(x0, x1)) drawLine(Dim, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                 }
                 var index = (scrollX / beat).toInt()
                 while (index * beat - scrollX < size.width) {

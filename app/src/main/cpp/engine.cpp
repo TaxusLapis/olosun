@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 Engine::Engine() {
@@ -108,16 +109,32 @@ void Engine::render(float *out, uint32_t frames) {
 
         if (running_) {
             const double ticksPerFrame = tempo_ * kTicksPerBeat / 60.0 / sampleRate_;
-            const double end = tick_ + n * ticksPerFrame;
-            for (size_t t = 0; t < song_.size(); ++t) {
-                auto it = std::lower_bound(song_[t].begin(), song_[t].end(), tick_,
-                                           [](const SeqEvent &e, double tick) { return e.tick < tick; });
-                for (; it != song_[t].end() && it->tick < end; ++it) {
-                    const auto frame = static_cast<uint32_t>((it->tick - tick_) / ticksPerFrame);
-                    add(static_cast<int>(t), std::min(frame, n - 1), it->key, it->velocity);
+            const int loopStart = loopStart_, loopEnd = loopEnd_;
+            const bool looping = loopStart >= 0 && loopEnd > loopStart;
+            uint32_t done = 0;  // frames of this block already placed
+            while (done < n) {
+                double end = tick_ + (n - done) * ticksPerFrame;
+                const bool wrap = looping && tick_ < loopEnd && end >= loopEnd;
+                if (wrap) end = loopEnd;
+                for (size_t t = 0; t < song_.size(); ++t) {
+                    auto it = std::lower_bound(song_[t].begin(), song_[t].end(), tick_,
+                                               [](const SeqEvent &e, double tick) { return e.tick < tick; });
+                    for (; it != song_[t].end() && it->tick < end; ++it) {
+                        const auto frame = done + static_cast<uint32_t>((it->tick - tick_) / ticksPerFrame);
+                        add(static_cast<int>(t), std::min(frame, n - 1), it->key, it->velocity);
+                    }
                 }
+                if (!wrap) {
+                    tick_ = end;
+                    break;
+                }
+                // at the end of the loop notes still held stop, then the next pass begins
+                done = std::min(n, done + std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil((end - tick_) / ticksPerFrame))));
+                for (int t = 0; t < kTracks; ++t)
+                    for (int key = 0; key < 128; ++key)
+                        if (held_[t][key]) add(t, std::min(done, n - 1), key, 0);
+                tick_ = loopStart;
             }
-            tick_ = end;
             position_ = static_cast<int>(tick_);
         }
 

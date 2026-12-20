@@ -42,6 +42,7 @@ private fun <T> JSONArray.objects(read: (JSONObject) -> T) = List(length()) { re
 
 fun Song.toJson(): JSONObject = JSONObject()
     .put("version", 1).put("tempo", tempo).put("keyRoot", keyRoot).put("minor", minor).put("master", master.toDouble())
+    .put("loop", loop?.let { JSONObject().put("start", it.start).put("end", it.end).put("on", it.on) })
     .put("tracks", JSONArray(tracks.map { t ->
         JSONObject()
             .put("id", t.id).put("name", t.name).put("kind", t.kind.name)
@@ -87,6 +88,8 @@ fun songFromJson(
     keyRoot = json.getInt("keyRoot").coerceIn(0, 11),
     minor = json.getBoolean("minor"),
     master = json.float("master").coerceIn(0f, 1f),
+    loop = json.optJSONObject("loop")?.let { Loop(it.getInt("start"), it.getInt("end"), it.getBoolean("on")) }
+        ?.takeIf { it.start >= 0 && it.end > it.start },
     tracks = json.getJSONArray("tracks").objects { t ->
         Track(
             t.getInt("id"), t.getString("name"), Kind.valueOf(t.getString("kind")),

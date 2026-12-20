@@ -6,25 +6,38 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** The knobs of the built-in synth, in the order of Synth::Param in synth.h. */
-enum class SynthParam(val min: Float, val max: Float, val preset: Float, private val log: Boolean = false) {
+enum class SynthParam(
+    val min: Float,
+    val max: Float,
+    val preset: Float,
+    private val log: Boolean = false,
+    private val steps: Int = 100, // how many single steps span the knob
+) {
     OSC1_WAVE(0f, 5f, 0f), OSC1_WIDTH(0.05f, 0.95f, 0.5f), OSC2_WAVE(0f, 5f, 0f), OSC2_WIDTH(0.05f, 0.95f, 0.5f),
-    OSC2_SEMI(-36f, 36f, 0f), OSC2_FINE(-100f, 100f, 7f), OSC_MIX(0f, 1f, 0.5f), SUB(0f, 1f, 0.2f),
+    OSC2_SEMI(-36f, 36f, 0f, steps = 72), OSC2_FINE(-100f, 100f, 7f, steps = 200), OSC_MIX(0f, 1f, 0.5f), SUB(0f, 1f, 0.2f),
     F1_MODE(0f, 2f, 0f), F1_CUTOFF(20f, 20000f, 2500f, true), F1_RESO(0f, 1f, 0.2f),
     F2_MODE(0f, 2f, 0f), F2_CUTOFF(20f, 20000f, 18000f, true), F2_RESO(0f, 1f, 0f),
-    ROUTING(0f, 1f, 0f), DRIVE(0f, 1f, 0.1f), ENV_AMOUNT(-6f, 6f, 2f), KEY_TRACK(0f, 1f, 0.5f),
+    ROUTING(0f, 1f, 0f), DRIVE(0f, 1f, 0.1f), ENV_AMOUNT(-6f, 6f, 2f, steps = 120), KEY_TRACK(0f, 1f, 0.5f),
     AMP_ATTACK(0.001f, 10f, 0.005f, true), AMP_DECAY(0.001f, 10f, 0.2f, true), AMP_SUSTAIN(0f, 1f, 0.8f),
     AMP_RELEASE(0.001f, 10f, 0.2f, true),
     FILTER_ATTACK(0.001f, 10f, 0.005f, true), FILTER_DECAY(0.001f, 10f, 0.35f, true), FILTER_SUSTAIN(0f, 1f, 0.2f),
     FILTER_RELEASE(0.001f, 10f, 0.3f, true),
     VOLUME(0f, 1f, 0.8f), OSC1_POS(0f, 1f, 0f), OSC2_POS(0f, 1f, 0f),
-    UNISON(1f, 8f, 1f), UNI_DETUNE(0f, 1f, 0.3f), UNI_WIDTH(0f, 1f, 0.7f), FM(0f, 1f, 0f);
+    UNISON(1f, 8f, 1f, steps = 7), UNI_DETUNE(0f, 1f, 0.3f), UNI_WIDTH(0f, 1f, 0.7f), FM(0f, 1f, 0f);
 
     /** Knob position 0..1 for a value, and back. Frequencies and times turn logarithmically. */
     fun position(value: Float): Float {
         val v = value.coerceIn(min, max)
         return if (log) ln(v / min) / ln(max / min) else (v - min) / (max - min)
+    }
+
+    /** The value [n] single steps away: a percent, a semitone, a cent; a logarithmic knob moves about 3 %. */
+    fun step(value: Float, n: Int): Float {
+        val grid = (position(value) * steps).roundToInt() + n
+        return value(grid.coerceIn(0, steps).toFloat() / steps)
     }
 
     fun value(position: Float): Float {

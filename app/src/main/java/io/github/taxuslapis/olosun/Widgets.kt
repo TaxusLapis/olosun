@@ -115,6 +115,8 @@ open class Touch {
     open fun drag(total: Offset) {}
     open fun dragEnd() {}
     open fun transform(centre: Offset, pan: Offset, zoom: Float) {}
+    /** The fingers went up after a [transform]. */
+    open fun transformEnd() {}
 }
 
 fun Modifier.touch(handler: Touch): Modifier = composed {
@@ -144,7 +146,16 @@ fun Modifier.touch(handler: Touch): Modifier = composed {
             when {
                 decided == null -> {
                     current.longPress(at)
-                    while (awaitPointerEvent().changes.onEach { it.consume() }.any { it.pressed }) Unit
+                    while (true) { // a second finger may still come: that is a transform
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } > 1) {
+                            fingers = 2
+                            current.transform(event.calculateCentroid(), event.calculatePan(), event.calculateZoom())
+                        }
+                        event.changes.forEach { it.consume() }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    if (fingers > 1) current.transformEnd()
                 }
                 release != null -> {
                     release.consume()
@@ -171,6 +182,7 @@ fun Modifier.touch(handler: Touch): Modifier = composed {
                         event.changes.forEach { it.consume() }
                     }
                     if (dragging) current.dragEnd()
+                    if (fingers > 1) current.transformEnd()
                 }
             }
         }

@@ -14,6 +14,8 @@ object Engine {
     /** [samples] holds whole frames of [WAVE_SIZE]; null removes the wave. */
     external fun setWave(track: Int, oscillator: Int, samples: FloatArray?)
     external fun setTempo(bpm: Int)
+    /** No loop unless [end] is after [start]. */
+    external fun setLoop(start: Int, end: Int)
     external fun play(fromTick: Int)
     external fun stop()
     external fun preview(track: Int, key: Int)

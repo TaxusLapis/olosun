@@ -140,6 +140,8 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private fun sync() {
         if (engineError != "") return
         Engine.setTempo(song.tempo)
+        val loop = song.loop?.takeIf { it.on }
+        Engine.setLoop(loop?.start ?: 0, loop?.end ?: 0)
         push(song)
         // Drum tracks stay silent until the drum sampler exists (step 3).
         val events = song.tracks.map { if (it.kind == Kind.DRUMS) emptyList() else it.events() }
@@ -221,6 +223,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     fun tick() {
         if (!playing) return // a frame already scheduled when stop() ran
         position = Engine.position()
+        if (song.loop?.takeIf { it.on }?.let { position < it.end } == true) return // plays until stopped
         if (position >= maxOf(song.end(), startTick + BAR)) stop()
     }
 
