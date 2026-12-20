@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <oboe/Oboe.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,10 +37,10 @@ struct Audio : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
         return builder.openStream(stream) == oboe::Result::OK;
     }
 
-    std::string start(const char *wclapPath, const char *cacheDir) {
+    std::string start() {
         if (!open()) return "no audio output";
         rate = stream->getSampleRate();
-        if (!engine.load(wclapPath, cacheDir, rate)) return engine.error();
+        engine.prepare(rate);
         if (stream->requestStart() != oboe::Result::OK) return "audio did not start";
         return "";
     }
@@ -52,14 +53,10 @@ Audio *audio = nullptr;  // lives as long as the process
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_io_github_taxuslapis_olosun_Engine_##name
 
 // Returns null on success, otherwise the reason.
-JNI(jstring, start)(JNIEnv *env, jobject, jstring path, jstring cacheDir) {
+JNI(jstring, start)(JNIEnv *env, jobject) {
     if (audio) return nullptr;
-    const char *p = env->GetStringUTFChars(path, nullptr);
-    const char *c = env->GetStringUTFChars(cacheDir, nullptr);
     auto *next = new Audio();
-    std::string error = next->start(p, c);
-    env->ReleaseStringUTFChars(path, p);
-    env->ReleaseStringUTFChars(cacheDir, c);
+    std::string error = next->start();
     if (error.empty()) {
         audio = next;
         return nullptr;
@@ -91,6 +88,27 @@ JNI(void, setNotes)(JNIEnv *env, jobject, jintArray ticks, jintArray keys, jfloa
 
 JNI(void, setGain)(JNIEnv *, jobject, jint track, jfloat left, jfloat right) {
     if (audio) audio->engine.setGain(track, left, right);
+}
+JNI(void, setParams)(JNIEnv *env, jobject, jint track, jfloatArray values) {
+    if (!audio) return;
+    const jsize n = std::min<jsize>(env->GetArrayLength(values), Synth::kParamCount);
+    float v[Synth::kParamCount];
+    env->GetFloatArrayRegion(values, 0, n, v);
+    for (int i = 0; i < n; ++i) audio->engine.setParam(track, i, v[i]);
+}
+// samples holds whole frames of Wavetable::kSize; null removes the wave
+JNI(void, setWave)(JNIEnv *env, jobject, jint track, jint oscillator, jfloatArray samples) {
+    if (!audio) return;
+    std::shared_ptr<const Wavetable> table;
+    if (samples) {
+        const jsize frames = std::min<jsize>(env->GetArrayLength(samples) / Wavetable::kSize, Wavetable::kMaxFrames);
+        if (frames > 0) {
+            std::vector<float> data(static_cast<size_t>(frames) * Wavetable::kSize);
+            env->GetFloatArrayRegion(samples, 0, static_cast<jsize>(data.size()), data.data());
+            table = std::make_shared<const Wavetable>(data.data(), frames);
+        }
+    }
+    audio->engine.setWave(track, oscillator, std::move(table));
 }
 JNI(void, setTempo)(JNIEnv *, jobject, jint bpm) {
     if (audio) audio->engine.setTempo(bpm);

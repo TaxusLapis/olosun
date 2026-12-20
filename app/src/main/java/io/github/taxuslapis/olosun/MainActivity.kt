@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -78,7 +79,7 @@ private fun Screen(daw: Daw) {
         while (daw.playing) withFrameNanos { daw.tick() }
     }
     var split by rememberSaveable { mutableFloatStateOf(0.42f) } // share of the timeline
-    var mixer by rememberSaveable { mutableStateOf(false) }
+    var lower by rememberSaveable { mutableIntStateOf(0) } // 0 piano roll, 1 synth, 2 mixer
     val barHeight = 56.dp
     val barPx = with(LocalDensity.current) { barHeight.toPx() }
 
@@ -98,14 +99,22 @@ private fun Screen(daw: Daw) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextKey(stringResource(R.string.piano_roll), on = !mixer) { mixer = false }
-                    TextKey(stringResource(R.string.mixer), on = mixer) { mixer = true }
+                    TextKey(stringResource(R.string.piano_roll), on = lower == 0) { lower = 0 }
+                    TextKey(stringResource(R.string.synth), on = lower == 1) {
+                        lower = 1
+                        split = minOf(split, 0.36f) // the knobs need height
+                    }
+                    TextKey(stringResource(R.string.mixer), on = lower == 2) { lower = 2 }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(48.dp, 4.dp).background(Line))
                     }
                     Spacer(Modifier.width(200.dp))
                 }
-                if (mixer) Mixer(daw, Modifier.weight(1f)) else PianoRoll(daw, Modifier.weight(1f))
+                when (lower) {
+                    1 -> SynthPage(daw, Modifier.weight(1f))
+                    2 -> Mixer(daw, Modifier.weight(1f))
+                    else -> PianoRoll(daw, Modifier.weight(1f))
+                }
             }
         }
     }

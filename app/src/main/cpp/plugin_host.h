@@ -3,13 +3,8 @@
 #include <string>
 
 #include "clap/all.h"
+#include "note_event.h"
 
-// A note on (velocity > 0) or off, [frame] samples into the block.
-struct NoteEvent {
-    uint32_t frame;
-    uint8_t key;
-    float velocity;
-};
 
 // One CLAP instrument file with several instances. WebCLAP plugins arrive as an ordinary CLAP factory
 // through wclap-bridge. All instances are created at load time, so the audio thread is never held up later.

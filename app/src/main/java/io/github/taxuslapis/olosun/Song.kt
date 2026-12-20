@@ -26,6 +26,7 @@ data class Track(
     val mute: Boolean = false,
     val solo: Boolean = false,
     val clips: List<Clip> = emptyList(),
+    val sound: Sound = Sound(), // of the built-in synth
 )
 
 /** A note on ([velocity] > 0) or off at an absolute [tick]. */

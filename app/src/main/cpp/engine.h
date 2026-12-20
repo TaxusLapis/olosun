@@ -2,11 +2,13 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "plugin_host.h"
+#include "synth.h"
 
 // A note on (velocity > 0) or off; ticks as in Song.kt.
 struct SeqEvent {
@@ -15,18 +17,21 @@ struct SeqEvent {
     float velocity;
 };
 
-// Sequencer and mixer. Track i plays instrument i. All methods except render() are for one control thread.
+// Sequencer and mixer. Track i plays instrument i: the built-in synth, or a loaded plugin instead. All methods except render() are for one control thread.
 class Engine {
 public:
     static constexpr int kTracks = PluginHost::kInstances;
     static constexpr int kTicksPerBeat = 96;
 
     Engine();
-    bool load(const char *wclapPath, const char *cacheDir, double sampleRate);
+    void prepare(double sampleRate);  // built-in synths
+    bool load(const char *wclapPath, const char *cacheDir, double sampleRate);  // a plugin on every track instead
     const std::string &error() const { return host_.error(); }
 
     void setNotes(std::vector<std::vector<SeqEvent>> tracks);  // each sorted by tick, offs first
     void setGain(int track, float left, float right);
+    void setParam(int track, int param, float value);  // a knob of the built-in synth
+    void setWave(int track, int oscillator, std::shared_ptr<const Wavetable> table);  // null removes it
     void setTempo(int bpm) { tempo_ = bpm; }
     void play(int fromTick);
     void stop() { play(-1); }
@@ -43,6 +48,8 @@ private:
     void releaseAll();
 
     PluginHost host_;
+    bool plugin_ = false;  // set before the audio thread starts
+    std::array<Synth, kTracks> synths_;
     double sampleRate_ = 48000;
 
     std::mutex lock_;
@@ -50,6 +57,11 @@ private:
     bool hasPending_ = false;
 
     std::atomic<int> tempo_{120};
+    std::array<std::array<std::atomic<float>, Synth::kParamCount>, kTracks> params_;
+    // waves change hands under lock_; the replaced table waits in pendingWave_ to be freed by the control thread
+    std::array<std::shared_ptr<const Wavetable>, kTracks * 2> pendingWave_;
+    std::array<bool, kTracks * 2> newWave_{};
+    std::array<std::shared_ptr<const Wavetable>, kTracks * 2> wave_;  // audio thread
     std::atomic<int> command_{kNoCommand};  // tick to play from, or -1 to stop
     std::atomic<int> preview_{-1};
     std::atomic<int> position_{0};

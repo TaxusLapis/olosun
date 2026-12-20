@@ -127,7 +127,10 @@ fun Modifier.touch(handler: Touch): Modifier = composed {
                     fingers = changes.count { it.pressed }.coerceAtLeast(1)
                     val first = changes.firstOrNull { it.id == down.id } ?: break
                     if (!first.pressed) up = first
-                    else if ((first.position - at).getDistance() > viewConfiguration.touchSlop) moved = true
+                    else if ((first.position - at).getDistance() > viewConfiguration.touchSlop) {
+                        moved = true
+                        first.consume() // so a scrolling parent does not take the drag as well
+                    }
                 }
             }
             val release = up

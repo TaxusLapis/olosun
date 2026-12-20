@@ -5,11 +5,14 @@ object Engine {
     init { System.loadLibrary("olosun") }
 
     /** Returns null on success, otherwise the reason. */
-    @Synchronized external fun start(pluginPath: String, cacheDir: String): String?
+    @Synchronized external fun start(): String?
 
     /** Track i owns the events [ends[i-1], ends[i]). */
     external fun setNotes(ticks: IntArray, keys: IntArray, velocities: FloatArray, ends: IntArray)
     external fun setGain(track: Int, left: Float, right: Float)
+    external fun setParams(track: Int, values: FloatArray)
+    /** [samples] holds whole frames of [WAVE_SIZE]; null removes the wave. */
+    external fun setWave(track: Int, oscillator: Int, samples: FloatArray?)
     external fun setTempo(bpm: Int)
     external fun play(fromTick: Int)
     external fun stop()

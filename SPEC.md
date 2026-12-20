@@ -61,3 +61,17 @@ Each step is tested on the tablet.
 3. Built-in instruments and effects.
 4. Tonnetz input and recording.
 5. AAP, online catalog, WAV export, USB keyboard.
+
+## Synthesizer (step 3, answers of 2026-12-20)
+
+Own implementation, oriented on the Access Virus (no ROM emulation, no Access name, logo or presets).
+
+- Two to three oscillators plus sub-oscillator.
+- HyperSaw-style stacked saws and unison, wavetables and FM.
+- Two filters with saturation, serial or parallel.
+- Modulation matrix with several LFOs and envelopes.
+- Built in: arpeggiator (synced to the song tempo), distortion, chorus and phaser.
+- Own presets for plucks, trance leads, pads, basses, acid and sequences.
+- Interface: one tab per section with large, finger-sized knobs.
+- Each oscillator draws its waveform large.
+- Own waveforms can be loaded from a WAV file (single cycle, or a wavetable of 2048-sample frames with a position control) and are stored with the project.

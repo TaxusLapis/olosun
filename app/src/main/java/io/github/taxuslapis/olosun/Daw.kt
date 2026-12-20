@@ -1,6 +1,8 @@
 package io.github.taxuslapis.olosun
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,8 +13,6 @@ import java.io.File
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
-private const val PLUGIN = "clack_plugin_polysynth.wasm"
-
 /** Everything the screen shows; survives configuration changes. */
 class Daw(app: Application) : AndroidViewModel(app) {
     private val store = ProjectStore(File(app.filesDir, "projects"))
@@ -20,10 +20,14 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private val disk = Executors.newSingleThreadExecutor() // one thread keeps saves in order
     private var history = History(Song())
     private var sent: List<List<Event>>? = null
+    private val sentSounds = arrayOfNulls<Sound>(MAX_TRACKS)
 
     var project by mutableStateOf("")
         private set
     var song by mutableStateOf(Song())
+        private set
+    /** The song as a finger is changing it, so drawings follow before the edit is made. */
+    var preview by mutableStateOf<Song?>(null)
         private set
     var canUndo by mutableStateOf(false)
         private set
@@ -52,11 +56,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
         }
         if (last != null && loaded != null) show(last, loaded) else create(app.getString(R.string.new_project_name))
         thread {
-            val plugin = File(app.filesDir, PLUGIN)
-            val error = runCatching {
-                app.assets.open(PLUGIN).use { input -> plugin.outputStream().use { input.copyTo(it) } }
-                Engine.start(plugin.path, app.cacheDir.path)
-            }.getOrElse { it.message ?: it.toString() }
+            val error = runCatching { Engine.start() }.getOrElse { it.message ?: it.toString() }
             Log.i("Olosun", error ?: "synth ready")
             app.mainExecutor.execute {
                 engineError = error.orEmpty()
@@ -109,6 +109,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     }
 
     fun edit(change: (Song) -> Song) {
+        preview = null
         val before = history.song
         history.edit(change)
         if (history.song == before) return
@@ -120,6 +121,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     fun redo() { history.redo(); publish(); save() }
 
     private fun publish() {
+        preview = null
         song = history.song
         canUndo = history.canUndo
         canRedo = history.canRedo
@@ -138,10 +140,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private fun sync() {
         if (engineError != "") return
         Engine.setTempo(song.tempo)
-        for (i in 0 until MAX_TRACKS) {
-            val (left, right) = song.tracks.getOrNull(i)?.let { song.gain(it) } ?: (0f to 0f)
-            Engine.setGain(i, left, right)
-        }
+        push(song)
         // Drum tracks stay silent until the drum sampler exists (step 3).
         val events = song.tracks.map { if (it.kind == Kind.DRUMS) emptyList() else it.events() }
         // Sending notes releases held ones, so only send real changes.
@@ -153,11 +152,50 @@ class Daw(app: Application) : AndroidViewModel(app) {
 
     /** Lets a fader be heard while it moves; the edit follows on release. */
     fun hear(change: (Song) -> Song) {
-        if (engineError != "") return
-        val preview = change(song)
-        preview.tracks.forEachIndexed { i, t ->
-            val (left, right) = preview.gain(t)
+        val next = change(song)
+        preview = next
+        if (engineError == "") push(next)
+    }
+
+    /** Levels and sounds; track i is engine track i. */
+    private fun push(state: Song) {
+        for (i in 0 until MAX_TRACKS) {
+            val track = state.tracks.getOrNull(i)
+            val (left, right) = track?.let { state.gain(it) } ?: (0f to 0f)
             Engine.setGain(i, left, right)
+            val sound = track?.sound ?: continue
+            val old = sentSounds[i]
+            if (old == sound) continue
+            sentSounds[i] = sound
+            if (old?.params != sound.params) Engine.setParams(i, sound.params.toFloatArray())
+            if (old?.wave1 != sound.wave1) Engine.setWave(i, 0, sound.wave1?.samples)
+            if (old?.wave2 != sound.wave2) Engine.setWave(i, 1, sound.wave2?.samples)
+        }
+    }
+
+    /** Reads a WAV file chosen by the user and puts it on an oscillator of [track]. */
+    fun loadWave(track: Int, oscillator: Int, uri: Uri) {
+        val app = getApplication<Application>()
+        thread {
+            val result = runCatching {
+                val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "WAV"
+                val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readNBytes(MAX_WAVE_BYTES + 1) }
+                require(bytes.size <= MAX_WAVE_BYTES) { "file too large" }
+                readWave(name, bytes)
+            }
+            app.mainExecutor.execute {
+                result.onFailure { Log.w("Olosun", "cannot load waveform", it); problem = R.string.wave_failed }
+                result.onSuccess { wave ->
+                    edit { song ->
+                        song.updateTrack(track) {
+                            val kind = if (oscillator == 0) SynthParam.OSC1_WAVE else SynthParam.OSC2_WAVE
+                            val sound = it.sound.with(kind, 4f)
+                            it.copy(sound = if (oscillator == 0) sound.copy(wave1 = wave) else sound.copy(wave2 = wave))
+                        }
+                    }
+                }
+            }
         }
     }
 

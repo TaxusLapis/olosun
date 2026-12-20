@@ -6,11 +6,30 @@
 Engine::Engine() {
     for (auto &g : gain_) g = 1.0f;
     applied_.fill(1.0f);
+    for (auto &track : params_)
+        for (int i = 0; i < Synth::kParamCount; ++i) track[i] = Synth::preset(i);
+}
+
+void Engine::setParam(int track, int param, float value) {
+    if (track >= 0 && track < kTracks && param >= 0 && param < Synth::kParamCount) params_[track][param] = value;
+}
+
+void Engine::setWave(int track, int oscillator, std::shared_ptr<const Wavetable> table) {
+    if (track < 0 || track >= kTracks || oscillator < 0 || oscillator > 1) return;
+    std::lock_guard<std::mutex> guard(lock_);
+    pendingWave_[2 * track + oscillator] = std::move(table);
+    newWave_[2 * track + oscillator] = true;
+}
+
+void Engine::prepare(double sampleRate) {
+    sampleRate_ = sampleRate;
+    for (auto &synth : synths_) synth.prepare(sampleRate);
 }
 
 bool Engine::load(const char *wclapPath, const char *cacheDir, double sampleRate) {
-    sampleRate_ = sampleRate;
-    return host_.load(wclapPath, cacheDir, sampleRate);
+    prepare(sampleRate);
+    plugin_ = host_.load(wclapPath, cacheDir, sampleRate);
+    return plugin_;
 }
 
 void Engine::setNotes(std::vector<std::vector<SeqEvent>> tracks) {
@@ -58,6 +77,12 @@ void Engine::render(float *out, uint32_t frames) {
                 hasPending_ = false;
                 usedTracks_ = std::max(usedTracks_, static_cast<int>(song_.size()));
             }
+            for (int i = 0; i < kTracks * 2; ++i) {
+                if (!newWave_[i]) continue;
+                wave_[i].swap(pendingWave_[i]);
+                synths_[i / 2].setTable(i % 2, wave_[i].get());
+                newWave_[i] = false;
+            }
             lock_.unlock();
         }
         const int command = command_.exchange(kNoCommand);
@@ -101,7 +126,10 @@ void Engine::render(float *out, uint32_t frames) {
             const float fromL = applied_[2 * t], fromR = applied_[2 * t + 1];
             const float toL = applied_[2 * t] = gain_[2 * t];
             const float toR = applied_[2 * t + 1] = gain_[2 * t + 1];
-            if (!host_.process(t, events_[t].data(), eventCount_[t], left_, right_, n)) continue;
+            if (!plugin_)
+                for (int i = 0; i < Synth::kParamCount; ++i) synths_[t].set(i, params_[t][i]);
+            if (!plugin_) synths_[t].render(events_[t].data(), eventCount_[t], left_, right_, n);
+            else if (!host_.process(t, events_[t].data(), eventCount_[t], left_, right_, n)) continue;
             for (uint32_t i = 0; i < n; ++i) {
                 const float x = static_cast<float>(i + 1) / n;
                 out[2 * i] += left_[i] * (fromL + (toL - fromL) * x);

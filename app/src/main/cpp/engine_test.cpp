@@ -25,9 +25,12 @@ static int failures = 0;
 #define CHECK(cond, value) \
     if (!(cond)) { printf("FAIL line %d: %s (got %g)\n", __LINE__, #cond, static_cast<double>(value)); ++failures; }
 
-static void run(char **argv) {
+// plugin == false: the built-in synth
+static void run(char **argv, bool plugin) {
     Engine engine;
-    if (!engine.load(argv[1], argv[2], kRate)) {
+    if (!plugin) {
+        engine.prepare(kRate);
+    } else if (!engine.load(argv[1], argv[2], kRate)) {
         printf("FAIL: load: %s\n", engine.error().c_str());
         ++failures;
         return;
@@ -85,11 +88,27 @@ static void run(char **argv) {
     play(engine, 3.0);
     l = play(engine, 0.1);
     CHECK(l.left < quiet, l.left);
+
+    if (!plugin) {  // a knob reaches the synth of its own track
+        engine.setParam(0, Synth::kVolume, 0);
+        engine.preview(0, 64);
+        l = play(engine, 0.2);
+        CHECK(l.left < quiet, l.left);
+        engine.setParam(0, Synth::kVolume, 0.8f);
+        std::vector<float> wave(Wavetable::kSize);
+        for (int i = 0; i < Wavetable::kSize; ++i) wave[i] = std::sin(2 * M_PI * i / Wavetable::kSize);
+        engine.setWave(0, 0, std::make_shared<const Wavetable>(wave.data(), 1));
+        engine.setParam(0, Synth::kOsc1Wave, 4);
+        engine.preview(0, 64);
+        l = play(engine, 0.2);
+        CHECK(l.left > 0.02, l.left);
+    }
 }
 
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
-    run(argv);
+    run(argv, true);
+    run(argv, false);
     wclap_global_deinit();  // otherwise the bridge's timer thread aborts the process on exit
     if (!failures) printf("PASS\n");
     return failures ? 1 : 0;
