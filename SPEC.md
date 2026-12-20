@@ -8,6 +8,7 @@ Agreed in the design interview, 2026-12-20.
 - All code is written by Claude Code, which also makes the technical choices.
 - Test device: OnePlus Pad 3 (Android 17), over USB. Landscape tablet first.
 - Languages: German and English.
+- The interface is always dark (design brief under `.impeccable/surfaces`).
 - GitHub repository: private until it plays a note on the tablet, then public.
 
 ## Version 1

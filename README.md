@@ -11,7 +11,7 @@ Needs Android SDK 36, NDK 29.0.14206865, CMake 4.1.2 and a JDK (Android Studio's
 git clone --recursive https://github.com/TaxusLapis/olosun.git
 cd olosun
 ./gradlew assembleDebug           # app
-bash scripts/device-test.sh       # plugin host test on a connected device (Git Bash on Windows)
+bash scripts/device-test.sh       # engine test on a connected device (Git Bash on Windows)
 ```
 
 ## License

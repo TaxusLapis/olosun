@@ -36,7 +36,7 @@ port(${W}.h "continueChecker(wasmtime_context_t *context" "continueChecker(const
 # Wasmtime 51 checks this buffer length; the bridge always passed 1.
 port(${W}.h "argsAndResults, 1, &trap" "argsAndResults, argN, &trap")
 
-add_library(plugin_host STATIC plugin_host.cpp webview_stub.cpp ${PORT}/wclap-bridge.cpp ${PORT}/${W}.cpp)
+add_library(plugin_host STATIC plugin_host.cpp engine.cpp webview_stub.cpp ${PORT}/wclap-bridge.cpp ${PORT}/${W}.cpp)
 target_include_directories(plugin_host PUBLIC
     ${BRIDGE}/include
     ${BRIDGE}/modules/clap/include)
@@ -51,5 +51,5 @@ find_package(oboe REQUIRED CONFIG)
 add_library(olosun SHARED native.cpp)
 target_link_libraries(olosun PRIVATE plugin_host oboe::oboe)
 
-add_executable(host_test EXCLUDE_FROM_ALL host_test.cpp)
-target_link_libraries(host_test PRIVATE plugin_host)
+add_executable(engine_test EXCLUDE_FROM_ALL engine_test.cpp)
+target_link_libraries(engine_test PRIVATE plugin_host)

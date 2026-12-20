@@ -2,3 +2,6 @@
 build/
 .cxx/
 local.properties
+# design tool working files; the screen brief itself is kept
+.impeccable/*
+!.impeccable/surfaces/
