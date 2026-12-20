@@ -9,7 +9,7 @@ import kotlin.math.pow
 
 /** The knobs of the built-in synth, in the order of Synth::Param in synth.h. */
 enum class SynthParam(val min: Float, val max: Float, val preset: Float, private val log: Boolean = false) {
-    OSC1_WAVE(0f, 4f, 0f), OSC1_WIDTH(0.05f, 0.95f, 0.5f), OSC2_WAVE(0f, 4f, 0f), OSC2_WIDTH(0.05f, 0.95f, 0.5f),
+    OSC1_WAVE(0f, 5f, 0f), OSC1_WIDTH(0.05f, 0.95f, 0.5f), OSC2_WAVE(0f, 5f, 0f), OSC2_WIDTH(0.05f, 0.95f, 0.5f),
     OSC2_SEMI(-36f, 36f, 0f), OSC2_FINE(-100f, 100f, 7f), OSC_MIX(0f, 1f, 0.5f), SUB(0f, 1f, 0.2f),
     F1_MODE(0f, 2f, 0f), F1_CUTOFF(20f, 20000f, 2500f, true), F1_RESO(0f, 1f, 0.2f),
     F2_MODE(0f, 2f, 0f), F2_CUTOFF(20f, 20000f, 18000f, true), F2_RESO(0f, 1f, 0f),
@@ -18,7 +18,8 @@ enum class SynthParam(val min: Float, val max: Float, val preset: Float, private
     AMP_RELEASE(0.001f, 10f, 0.2f, true),
     FILTER_ATTACK(0.001f, 10f, 0.005f, true), FILTER_DECAY(0.001f, 10f, 0.35f, true), FILTER_SUSTAIN(0f, 1f, 0.2f),
     FILTER_RELEASE(0.001f, 10f, 0.3f, true),
-    VOLUME(0f, 1f, 0.8f), OSC1_POS(0f, 1f, 0f), OSC2_POS(0f, 1f, 0f);
+    VOLUME(0f, 1f, 0.8f), OSC1_POS(0f, 1f, 0f), OSC2_POS(0f, 1f, 0f),
+    UNISON(1f, 8f, 1f), UNI_DETUNE(0f, 1f, 0.3f), UNI_WIDTH(0f, 1f, 0.7f), FM(0f, 1f, 0f);
 
     /** Knob position 0..1 for a value, and back. Frequencies and times turn logarithmically. */
     fun position(value: Float): Float {
@@ -67,11 +68,12 @@ enum class Preset(private vararg val changes: Pair<SynthParam, Float>) {
     LEAD(
         SynthParam.OSC2_FINE to 14f, SynthParam.F1_CUTOFF to 6000f, SynthParam.ENV_AMOUNT to 1f,
         SynthParam.AMP_SUSTAIN to 0.9f, SynthParam.AMP_RELEASE to 0.35f, SynthParam.FILTER_SUSTAIN to 0.6f,
+        SynthParam.OSC1_WAVE to 5f, SynthParam.OSC2_WAVE to 5f,
     ),
     PAD(
         SynthParam.F1_CUTOFF to 900f, SynthParam.ENV_AMOUNT to 1.5f, SynthParam.AMP_ATTACK to 0.8f,
         SynthParam.AMP_RELEASE to 1.8f, SynthParam.FILTER_ATTACK to 1.2f, SynthParam.FILTER_DECAY to 2f,
-        SynthParam.FILTER_SUSTAIN to 0.7f, SynthParam.FILTER_RELEASE to 1.8f,
+        SynthParam.FILTER_SUSTAIN to 0.7f, SynthParam.FILTER_RELEASE to 1.8f, SynthParam.UNISON to 4f,
     ),
     BASS(
         SynthParam.OSC2_WAVE to 1f, SynthParam.OSC2_SEMI to -12f, SynthParam.SUB to 0.6f, SynthParam.F1_CUTOFF to 250f,

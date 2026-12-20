@@ -86,7 +86,7 @@ fun SynthPage(daw: Daw, modifier: Modifier = Modifier) {
 
     Row(modifier.fillMaxSize()) {
         Column(Modifier.width(166.dp).fillMaxHeight().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(R.string.oscillators, R.string.filters, R.string.envelopes).forEachIndexed { i, name ->
+            listOf(R.string.oscillators, R.string.filters, R.string.envelopes, R.string.unison).forEachIndexed { i, name ->
                 TextKey(stringResource(name), Modifier.fillMaxWidth(), on = tab == i) { tab = i }
             }
             Spacer(Modifier.weight(1f))
@@ -108,7 +108,8 @@ fun SynthPage(daw: Daw, modifier: Modifier = Modifier) {
             when (tab) {
                 0 -> Oscillators(daw, editor)
                 1 -> Filters(editor)
-                else -> Envelopes(editor)
+                2 -> Envelopes(editor)
+                else -> Unison(editor)
             }
         }
     }
@@ -122,7 +123,8 @@ private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.
 private fun Choice(editor: Editor, param: P, names: List<Int>) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, name ->
-            TextKey(stringResource(name), Modifier.weight(1f), on = editor.sound[param].roundToInt() == i) {
+            val room = if (name == R.string.wave_hyper) 1.3f else 1f // the longest word
+            TextKey(stringResource(name), Modifier.weight(room), on = editor.sound[param].roundToInt() == i, inset = 2.dp) {
                 editor.commit { it.with(param, i.toFloat()) }
             }
         }
@@ -140,7 +142,10 @@ private fun Oscillators(daw: Daw, editor: Editor) {
                 Knob(editor, P.OSC_MIX, R.string.osc_mix) { "${(100 - it * 100).roundToInt()} : ${(it * 100).roundToInt()}" }
                 Knob(editor, P.SUB, R.string.sub, ::percent)
             }
-            Knob(editor, P.VOLUME, R.string.volume_knob, ::percent)
+            Row {
+                Knob(editor, P.VOLUME, R.string.volume_knob, ::percent)
+                Knob(editor, P.FM, R.string.fm, ::percent)
+            }
         }
     }
 }
@@ -157,7 +162,7 @@ private fun RowScope.Oscillator(daw: Daw, editor: Editor, index: Int) {
     }
     Column(Modifier.weight(1f)) {
         Heading(stringResource(if (index == 0) R.string.oscillator_1 else R.string.oscillator_2))
-        Choice(editor, waveParam, listOf(R.string.wave_saw, R.string.wave_pulse, R.string.wave_triangle, R.string.wave_sine, R.string.wave_own))
+        Choice(editor, waveParam, listOf(R.string.wave_saw, R.string.wave_pulse, R.string.wave_triangle, R.string.wave_sine, R.string.wave_own, R.string.wave_hyper))
         Box {
             WaveView(editor, index)
             val label = when {
@@ -180,7 +185,11 @@ private fun RowScope.Oscillator(daw: Daw, editor: Editor, index: Int) {
             }
         }
         Row(Modifier.padding(top = 8.dp)) {
-            if (shape == 1) Knob(editor, if (index == 0) P.OSC1_WIDTH else P.OSC2_WIDTH, R.string.width, ::percent)
+            // one knob for the shape: pulse width, or how far the HyperSaw spreads
+            if (shape == 1 || shape == 5) {
+                val name = if (shape == 1) R.string.width else R.string.spread
+                Knob(editor, if (index == 0) P.OSC1_WIDTH else P.OSC2_WIDTH, name, ::percent)
+            }
             if (shape == 4 && (wave?.frames ?: 0) > 1) {
                 Knob(editor, if (index == 0) P.OSC1_POS else P.OSC2_POS, R.string.position, ::percent)
             }
@@ -220,6 +229,18 @@ private fun WaveView(editor: Editor, index: Int) {
         // two cycles of the simple shapes read better; an own wave gets the whole width
         val cycles = if (shape == 4) 1 else 2
         val points = 480
+        if (shape == 5) { // the detuned saws around the middle one, which level() draws
+            for (offset in listOf(-1f, -0.63f, -0.31f, 0.29f, 0.65f, 1f)) {
+                val saw = Path()
+                for (i in 0..points) {
+                    val x = size.width * i / points
+                    val phase = (i.toFloat() * cycles / points * (1 + offset * width * 0.06f) + offset * width * 0.2f).mod(1f)
+                    val y = middle - (2 * phase - 1) * (middle - 16.dp.toPx())
+                    if (i == 0) saw.moveTo(x, y) else saw.lineTo(x, y)
+                }
+                drawPath(saw, color.copy(alpha = 0.45f), style = Stroke(1.dp.toPx()))
+            }
+        }
         val line = Path()
         val area = Path().apply { moveTo(0f, middle) }
         for (i in 0..points) {
@@ -231,6 +252,43 @@ private fun WaveView(editor: Editor, index: Int) {
         area.lineTo(size.width, middle)
         drawPath(area, color.copy(alpha = 0.25f))
         drawPath(line, color, style = Stroke(3.dp.toPx()))
+    }
+}
+
+/** Several detuned voices per note, spread from left to right. */
+@Composable
+private fun Unison(editor: Editor) {
+    val voices = editor.sound[P.UNISON].roundToInt()
+    val detune = editor.sound[P.UNI_DETUNE]
+    val width = editor.sound[P.UNI_WIDTH]
+    val color = trackColor(editor.track.id)
+    val label = stringResource(R.string.voice_picture)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.width(288.dp)) {
+            Heading(stringResource(R.string.unison))
+            Row {
+                Knob(editor, P.UNISON, R.string.voices, steps = true) { "${it.roundToInt()}" }
+                Knob(editor, P.UNI_DETUNE, R.string.detune, ::percent)
+                Knob(editor, P.UNI_WIDTH, R.string.stereo_width, ::percent)
+            }
+            Text(stringResource(R.string.voice_limit), color = Dim, style = MaterialTheme.typography.labelMedium)
+        }
+        Column(Modifier.weight(1f)) {
+            Heading(label)
+            // across: left to right; up: higher
+            Canvas(Modifier.fillMaxWidth().height(180.dp).background(Bar).semantics { contentDescription = label }) {
+                drawLine(Faint, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height))
+                for (i in 0 until voices) {
+                    val offset = if (voices == 1) 0f else 2f * i / (voices - 1) - 1
+                    val at = center + Offset(offset * width * size.width * 0.45f, -offset * detune * size.height * 0.4f)
+                    drawCircle(color, 8.dp.toPx(), at)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(stringResource(R.string.left), color = Dim, style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.right), color = Dim, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "synth.h"
@@ -18,6 +19,16 @@ static std::vector<float> play(Synth &synth, double seconds, std::vector<NoteEve
         synth.render(events.data(), at ? 0 : static_cast<uint32_t>(events.size()), &out[at], &right[at], n);
     }
     return out;
+}
+
+static std::pair<std::vector<float>, std::vector<float>> stereo(Synth &synth, double seconds,
+                                                                std::vector<NoteEvent> events) {
+    std::vector<float> l(static_cast<size_t>(seconds * kRate)), r(l.size());
+    for (size_t at = 0; at < l.size(); at += 512) {
+        const auto n = static_cast<uint32_t>(std::min<size_t>(512, l.size() - at));
+        synth.render(events.data(), at ? 0 : static_cast<uint32_t>(events.size()), &l[at], &r[at], n);
+    }
+    return {l, r};
 }
 
 static double rms(const std::vector<float> &x) {
@@ -123,6 +134,11 @@ int main() {
         s.set(Synth::kF2Reso, 1);
         s.set(Synth::kF1Cutoff, 900);
         s.set(Synth::kDrive, 1);
+        s.set(Synth::kOsc1Wave, 5);
+        s.set(Synth::kOsc2Wave, 5);
+        s.set(Synth::kUnison, 8);
+        s.set(Synth::kUniDetune, 1);
+        s.set(Synth::kFm, 1);
         std::vector<NoteEvent> on, off;
         for (uint8_t k = 40; k < 60; ++k) {
             on.push_back({0, k, 1});
@@ -161,6 +177,44 @@ int main() {
         auto x = play(s, 0.5, {{0, 111, 0.8f}});
         CHECK(at(x, 4978) > 0.02, at(x, 4978));
         CHECK(at(x, 13153) < at(x, 4978) / 18, at(x, 13153) / at(x, 4978));
+    }
+    {  // HyperSaw: detuned saws around the note, the outermost at +/- 50 cents times the spread
+        Synth one = plain(), hyper = plain();
+        hyper.set(Synth::kOsc1Wave, 5);
+        hyper.set(Synth::kOsc1Width, 0.95f);
+        const double outer = 440 * std::exp2(47.5 / 1200);
+        const double a = at(play(one, 1.0, kA4), outer), b = at(play(hyper, 1.0, kA4), outer);
+        CHECK(b > 0.01 && a < 0.002, b);
+    }
+    {  // unison: two voices, detuned apart and placed left and right
+        Synth s = plain();
+        s.set(Synth::kUnison, 2);
+        s.set(Synth::kUniDetune, 1);
+        s.set(Synth::kUniWidth, 1);
+        auto [l, r] = stereo(s, 1.0, kA4);
+        const double down = 440 * std::exp2(-50 / 1200.0), up = 440 * std::exp2(50 / 1200.0);
+        CHECK(at(l, down) > 0.03 && at(r, down) < 0.002, at(r, down));
+        CHECK(at(r, up) > 0.03 && at(l, up) < 0.002, at(l, up));
+        stereo(s, 0.5, {{0, 69, 0}});  // one note off releases both voices
+        CHECK(rms(play(s, 0.1)) < 1e-4, rms(play(s, 0.1)));
+    }
+    {  // without width both sides are equal
+        Synth s = plain();
+        s.set(Synth::kUnison, 5);
+        s.set(Synth::kUniWidth, 0);
+        auto [l, r] = stereo(s, 0.2, kA4);
+        CHECK(l == r && rms(l) > 0.02, rms(l));
+    }
+    {  // FM: the second oscillator bends the first and adds harmonics
+        Synth pure = plain(), bent = plain();
+        for (Synth *s : {&pure, &bent}) {
+            s->set(Synth::kOsc1Wave, 3);
+            s->set(Synth::kOsc2Wave, 3);
+            s->set(Synth::kOsc2Fine, 0);
+        }
+        bent.set(Synth::kFm, 0.5f);
+        const double a = at(play(pure, 0.5, kA4), 880), b = at(play(bent, 0.5, kA4), 880);
+        CHECK(b > 0.03 && a < 0.002, b);
     }
     if (!failures) printf("PASS\n");
     return failures ? 1 : 0;

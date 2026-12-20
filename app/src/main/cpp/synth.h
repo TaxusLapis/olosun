@@ -9,9 +9,10 @@
 class Synth {
 public:
     static constexpr int kVoices = 16;
+    static constexpr int kSaws = 7;  // in one HyperSaw oscillator
 
     enum Param {
-        kOsc1Wave, kOsc1Width, kOsc2Wave, kOsc2Width, kOsc2Semi, kOsc2Fine,  // wave: 0 saw, 1 pulse, 2 triangle, 3 sine, 4 own
+        kOsc1Wave, kOsc1Width, kOsc2Wave, kOsc2Width, kOsc2Semi, kOsc2Fine,  // wave: 0 saw, 1 pulse, 2 triangle, 3 sine, 4 own, 5 HyperSaw
         kOscMix, kSubLevel,
         kF1Mode, kF1Cutoff, kF1Reso, kF2Mode, kF2Cutoff, kF2Reso,  // mode: 0 low, 1 band, 2 high; cutoff in Hz
         kRouting,                                                   // 0 one after the other, 1 side by side
@@ -19,7 +20,10 @@ public:
         kAmpAttack, kAmpDecay, kAmpSustain, kAmpRelease,            // times in seconds
         kFilterAttack, kFilterDecay, kFilterSustain, kFilterRelease,
         kVolume,
-        kOsc1Pos, kOsc2Pos,  // position in an own wavetable; same order as SynthParam in Sound.kt
+        kOsc1Pos, kOsc2Pos,  // position in an own wavetable
+        kUnison,             // voices per note
+        kUniDetune, kUniWidth,
+        kFm,                 // how far oscillator 2 bends the phase of oscillator 1; same order as SynthParam in Sound.kt
         kParamCount
     };
 
@@ -50,6 +54,9 @@ private:
         float velocity = 0;
         float step1 = 0, step2 = 0;  // phase per sample
         float phase1 = 0, phase2 = 0, phaseSub = 0;
+        std::array<float, kSaws> saws1{}, saws2{};  // HyperSaw phases
+        float offset = 0;  // place in the unison stack, -1..1
+        float level = 1;   // so that a stack is not louder than one voice
         unsigned age = 0;
         Envelope amp, filter;
         Filter f1, f2;
@@ -57,7 +64,7 @@ private:
 
     void noteOn(int key, float velocity);
     void noteOff(int key);
-    void renderVoice(Voice &voice, float *out, uint32_t frames);
+    void renderVoice(Voice &voice, float *left, float *right, uint32_t frames);
     float advance(Envelope &envelope, int attack) const;  // attack = index of the envelope's first parameter
 
     double sampleRate_ = 48000;

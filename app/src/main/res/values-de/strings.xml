@@ -92,4 +92,15 @@
     <string name="sustain">Halten</string>
     <string name="release">Ausklang</string>
     <string name="no_synth">Wähle eine Instrumentspur, um ihren Klang zu ändern.</string>
+    <string name="unison">Unison</string>
+    <string name="wave_hyper">HyperSaw</string>
+    <string name="spread">Spreizung</string>
+    <string name="fm">FM 2 → 1</string>
+    <string name="voices">Stimmen</string>
+    <string name="detune">Verstimmung</string>
+    <string name="stereo_width">Stereobreite</string>
+    <string name="voice_limit">Jede Stimme zählt zu den 16 Stimmen der Spur.</string>
+    <string name="voice_picture">Verteilung der Stimmen</string>
+    <string name="left">links</string>
+    <string name="right">rechts</string>
 </resources>

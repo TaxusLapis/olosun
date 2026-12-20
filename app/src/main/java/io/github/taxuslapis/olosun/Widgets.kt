@@ -34,6 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // The study score at night: flat neutral greys, ink, one red for the playhead.
@@ -87,13 +88,19 @@ fun IconKey(icon: Int, label: String, enabled: Boolean = true, inverted: Boolean
 
 /** A text control; filled with ink when [on]. */
 @Composable
-fun TextKey(text: String, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) {
+fun TextKey(
+    text: String,
+    modifier: Modifier = Modifier,
+    on: Boolean = false,
+    inset: Dp = 12.dp, // smaller where several keys share a narrow row
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .defaultMinSize(48.dp, 48.dp).clip(corner)
             .background(if (on) Ink else Faint) // RowLight is the selected strip itself
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = inset),
         contentAlignment = Alignment.Center,
     ) { Text(text, color = if (on) Bar else Ink, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
 }

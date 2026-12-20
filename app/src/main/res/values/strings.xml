@@ -92,4 +92,15 @@
     <string name="sustain">Sustain</string>
     <string name="release">Release</string>
     <string name="no_synth">Select an instrument track to edit its sound.</string>
+    <string name="unison">Unison</string>
+    <string name="wave_hyper">HyperSaw</string>
+    <string name="spread">Spread</string>
+    <string name="fm">FM 2 → 1</string>
+    <string name="voices">Voices</string>
+    <string name="detune">Detune</string>
+    <string name="stereo_width">Width</string>
+    <string name="voice_limit">Each voice counts towards the track’s 16 voices.</string>
+    <string name="voice_picture">Voice spread</string>
+    <string name="left">left</string>
+    <string name="right">right</string>
 </resources>

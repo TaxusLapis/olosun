@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
 project(olosun LANGUAGES C CXX)
 
+# audio code misses its deadline without optimisation, so debug builds get it too
+add_compile_options(-O2)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
