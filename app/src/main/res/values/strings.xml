@@ -1,0 +1,6 @@
+<resources>
+    <string name="loading">Loading the synth…</string>
+    <string name="play">Play note</string>
+    <string name="stop">Stop note</string>
+    <string name="failed">The synth did not load: %1$s</string>
+</resources>

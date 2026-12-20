@@ -1,0 +1,3 @@
+[submodule "third_party/wclap-bridge"]
+	path = third_party/wclap-bridge
+	url = https://github.com/WebCLAP/wclap-bridge.git

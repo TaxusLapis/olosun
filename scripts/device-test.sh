@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Builds host_test and runs it on the connected tablet. Run from the project folder.
+set -euo pipefail
+SDK=${ANDROID_HOME:-/c/Android/Sdk}
+ADB=$SDK/platform-tools/adb.exe
+export JAVA_HOME=${JAVA_HOME:-'C:\Program Files\Android\Android Studio\jbr'}
+export MSYS_NO_PATHCONV=1   # keep /data/... paths as they are in Git Bash
+./gradlew --console=plain -q assembleDebug
+build=$(dirname "$(ls -t app/.cxx/Debug/*/arm64-v8a/build.ninja | head -1)")
+"$SDK/cmake/4.1.2/bin/cmake.exe" --build "$build" --target host_test
+exe=$(ls -t app/build/intermediates/cxx/Debug/*/obj/arm64-v8a/host_test | head -1)
+stl=$SDK/ndk/29.0.14206865/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so
+dir=/data/local/tmp/olosun
+"$ADB" shell mkdir -p $dir/cache
+"$ADB" push "$exe" $dir/host_test >/dev/null
+"$ADB" push "$(cygpath -m "$stl")" $dir/ >/dev/null
+"$ADB" push app/src/main/assets/clack_plugin_polysynth.wasm $dir/ >/dev/null
+"$ADB" shell "cd $dir && chmod 755 host_test && LD_LIBRARY_PATH=. ./host_test clack_plugin_polysynth.wasm $dir/cache"
