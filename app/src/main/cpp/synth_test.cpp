@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -215,6 +216,156 @@ int main() {
         bent.set(Synth::kFm, 0.5f);
         const double a = at(play(pure, 0.5, kA4), 880), b = at(play(bent, 0.5, kA4), 880);
         CHECK(b > 0.03 && a < 0.002, b);
+    }
+    {  // LFO on the pitch: a slow square switches between two notes
+        Synth s = plain();
+        s.set(Synth::kLfo1Rate, 1);
+        s.set(Synth::kLfo1Shape, 3);
+        s.set(Synth::kMod1Source, Synth::kLfo1);
+        s.set(Synth::kMod1Target, Synth::kPitch);
+        s.set(Synth::kMod1Amount, 0.5f);  // half an octave each way
+        auto high = play(s, 0.45, kA4);
+        play(s, 0.1);
+        auto low = play(s, 0.4);
+        CHECK(at(high, 440 * std::sqrt(2.0)) > 0.05, at(high, 440 * std::sqrt(2.0)));
+        CHECK(at(low, 440 / std::sqrt(2.0)) > 0.05, at(low, 440 / std::sqrt(2.0)));
+    }
+    {  // velocity on the cutoff: soft notes stay dark
+        Synth s = plain();
+        s.set(Synth::kF1Cutoff, 200);
+        s.set(Synth::kMod1Source, Synth::kVelocity);
+        s.set(Synth::kMod1Target, Synth::kCutoff);
+        s.set(Synth::kMod1Amount, 1);
+        auto loud = play(s, 0.3, {{0, 69, 1}});
+        play(s, 0.5, {{0, 69, 0}});
+        auto soft = play(s, 0.3, {{0, 69, 0.2f}});
+        CHECK(at(loud, 2200) / at(loud, 440) > 10 * at(soft, 2200) / at(soft, 440), at(loud, 2200) / at(loud, 440));
+    }
+    {  // every source on every target with every effect: stays bounded, and ends when released
+        Synth s = plain();
+        for (int source = 1; source < Synth::kSourceCount; ++source)
+            for (int target = 0; target < Synth::kTargetCount; ++target) {
+                for (int slot = 0; slot < Synth::kSlots; ++slot) {
+                    s.set(Synth::kMod1Source + 3 * slot, source);
+                    s.set(Synth::kMod1Target + 3 * slot, target);
+                    s.set(Synth::kMod1Amount + 3 * slot, slot % 2 ? -1 : 1);
+                }
+                s.set(Synth::kLfo1Shape, target % 5);
+                s.set(Synth::kOsc1Wave, target % 6);
+                s.set(Synth::kDistortion, 1);
+                s.set(Synth::kChorus, 1);
+                s.set(Synth::kPhaser, 1);
+                double peak = 0;
+                for (float v : play(s, 0.05, {{0, 30, 1}, {0, 100, 1}})) peak = std::max(peak, std::fabs(static_cast<double>(v)));
+                CHECK(std::isfinite(peak) && peak < 10, peak);
+                play(s, 0.3, {{0, 30, 0}, {0, 100, 0}});
+                CHECK(rms(play(s, 0.1)) < 1e-3, rms(play(s, 0.1)));
+            }
+    }
+    {  // distortion adds harmonics to a sine
+        Synth clean = plain(), dirty = plain();
+        for (Synth *s : {&clean, &dirty}) s->set(Synth::kOsc1Wave, 3);
+        dirty.set(Synth::kDistortion, 0.8f);
+        const double a = at(play(clean, 0.5, kA4), 1320), b = at(play(dirty, 0.5, kA4), 1320);
+        CHECK(b > 0.01 && a < 0.002, b);
+    }
+    {  // chorus and phaser change the sound and make the two sides differ
+        for (int effect : {Synth::kChorus, Synth::kPhaser}) {
+            Synth s = plain();
+            s.set(effect, 1);
+            auto [l, r] = stereo(s, 0.5, kA4);
+            CHECK(l != r && rms(l) > 0.02, effect);
+        }
+    }
+    {  // arpeggiator: up through two octaves in sixteenths at 120 bpm, one step is 0.125 s
+        Synth s = plain();
+        s.set(Synth::kOsc1Wave, 3);
+        s.set(Synth::kAmpRelease, 0.001f);
+        s.set(Synth::kArpMode, 1);
+        s.set(Synth::kArpRate, 2);
+        s.set(Synth::kArpOctaves, 2);
+        s.set(Synth::kArpGate, 0.8f);
+        s.setTempo(120);
+        const std::vector<NoteEvent> chord = {{0, 76, 1}, {0, 69, 1}};
+        const double expected[] = {440, 659.26, 880, 1318.5, 440};
+        for (int step = 0; step < 5; ++step) {
+            auto x = play(s, 0.09, step ? std::vector<NoteEvent>{} : chord);
+            CHECK(at(x, expected[step]) > 0.05, step);
+            play(s, 0.035);
+        }
+        play(s, 0.2, {{0, 76, 0}, {0, 69, 0}});
+        CHECK(rms(play(s, 0.3)) < 1e-4, rms(play(s, 0.3)));
+    }
+    {  // switching the arpeggiator on or off under a held key leaves nothing sounding
+        for (int from : {0, 1}) {
+            Synth s = plain();
+            s.set(Synth::kArpMode, from);
+            play(s, 0.1, kA4);
+            s.set(Synth::kArpMode, 1 - from);
+            play(s, 0.3);
+            play(s, 0.3, {{0, 69, 0}});
+            CHECK(rms(play(s, 0.3)) < 1e-4, from);
+        }
+    }
+    {  // sampler: pitch follows the root key, stereo stays stereo, zones are picked by key and velocity
+        auto tone = [](double left, double right, size_t frames) {
+            auto s = std::make_shared<Sample>();
+            s->channels = 2;
+            for (size_t i = 0; i < frames; ++i) {
+                s->data.push_back(static_cast<float>(std::sin(2 * M_PI * left * i / kRate)));
+                s->data.push_back(static_cast<float>(std::sin(2 * M_PI * right * i / kRate)));
+            }
+            return s;
+        };
+        auto zone = [](std::shared_ptr<const Sample> sample) {
+            Zone z;
+            z.sample = std::move(sample);
+            z.p = {69, 0, 0, 127, 1, 127, 1, 0, 0, 1, 0, 1, 0, 0, 0};
+            return z;
+        };
+        ZoneSet set = {zone(tone(440, 550, 48000))};
+        Synth s = plain();
+        s.setZones(&set);
+        auto [l, r] = stereo(s, 0.5, {{0, 81, 1}});  // an octave above the root
+        CHECK(at(l, 880) > 0.05 && at(r, 1100) > 0.05 && at(l, 1100) < 0.002, at(l, 880));
+        play(s, 0.3);
+        CHECK(rms(play(s, 0.1)) == 0, rms(play(s, 0.1)));  // without a loop the sample ends
+
+        ZoneSet split = {zone(tone(440, 440, 48000)), zone(tone(1000, 1000, 48000))};
+        split[0].p[Zone::kKeyHigh] = 69;
+        split[0].p[Zone::kVelHigh] = 64;
+        split[1].p[Zone::kKeyLow] = 70;
+        Synth two = plain();
+        two.setZones(&split);
+        CHECK(rms(play(two, 0.1, {{0, 69, 1}})) == 0, 1);  // too loud for the only zone on that key
+        CHECK(at(play(two, 0.2, {{0, 69, 0.4f}}), 440) > 0.02, 0);
+        split[0].p[Zone::kVelHigh] = 127;
+        two.setZones(nullptr);
+        two.setZones(&split);
+        auto x = play(two, 0.2, {{0, 70, 1}});
+        CHECK(at(x, 1000 * std::exp2(1 / 12.0)) > 0.05, 0);
+
+        for (int mode : {1, 2})
+            for (int reverse : {0, 1}) {  // a looped sample keeps sounding while held and ends when released
+                ZoneSet looped = {zone(tone(480, 480, 4800))};
+                looped[0].p[Zone::kLoopMode] = static_cast<float>(mode);
+                looped[0].p[Zone::kLoopStart] = 0.3f;
+                looped[0].p[Zone::kLoopEnd] = 0.9f;
+                looped[0].p[Zone::kReverse] = static_cast<float>(reverse);
+                looped[0].p[Zone::kCrossfade] = 0.3f;
+                Synth loop = plain();
+                loop.setZones(&looped);
+                play(loop, 1.0, kA4);
+                CHECK(at(play(loop, 0.2), 480) > 0.05, mode * 10 + reverse);
+                play(loop, 0.5, {{0, 69, 0}});
+                CHECK(rms(play(loop, 0.1)) < 1e-4, mode * 10 + reverse);
+            }
+
+        ZoneSet edges = {zone(tone(440, 440, 2))};  // the shortest sample there is, every odd setting
+        edges[0].p = {0, 100, 0, 127, 1, 127, 1, 1, 0.9f, 0.1f, 0.9f, 0.1f, 2, 1, 1};
+        Synth odd = plain();
+        odd.setZones(&edges);
+        for (float v : play(odd, 0.1, {{0, 127, 1}})) CHECK(std::isfinite(v), v);
     }
     if (!failures) printf("PASS\n");
     return failures ? 1 : 0;

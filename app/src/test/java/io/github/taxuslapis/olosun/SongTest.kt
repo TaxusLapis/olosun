@@ -97,7 +97,7 @@ class SongTest {
 
     @Test fun savedSongLoadsUnchanged() {
         val base = withClip()
-        val s = base.toggleNote(1, base.clips()[0].id, 0, 64).copy(tempo = 96, keyRoot = 7, minor = true)
+        val s = base.toggleNote(1, base.clips()[0].id, 0, 64).copy(tempo = 96, keyRoot = 7, scale = factoryScales[13])
         val store = ProjectStore(folder.root)
         store.save("Erste Idee", s)
         assertEquals(listOf("Erste Idee"), store.names())

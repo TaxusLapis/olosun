@@ -4,11 +4,15 @@ import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -69,6 +73,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         daw.stop()
+        daw.releaseAll()
         if (daw.engineError == "") Engine.setActive(false)
     }
 }
@@ -79,9 +84,10 @@ private fun Screen(daw: Daw) {
         while (daw.playing) withFrameNanos { daw.tick() }
     }
     var split by rememberSaveable { mutableFloatStateOf(0.42f) } // share of the timeline
-    var lower by rememberSaveable { mutableIntStateOf(0) } // 0 piano roll, 1 synth, 2 mixer
+    var lower by rememberSaveable { mutableIntStateOf(0) } // 0 piano roll, 1 instrument, 2 mixer, 3 track effects
     val barHeight = 56.dp
     val barPx = with(LocalDensity.current) { barHeight.toPx() }
+    val playPanel = daw.playPanel
 
     Column(Modifier.fillMaxSize().background(Ground).safeDrawingPadding()) {
         Transport(daw)
@@ -100,23 +106,43 @@ private fun Screen(daw: Daw) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextKey(stringResource(R.string.piano_roll), on = lower == 0) { lower = 0 }
-                    TextKey(stringResource(R.string.synth), on = lower == 1) {
+                    val instrument = when (daw.song.track(daw.trackId)?.kind) {
+                        Kind.DRUMS -> R.string.drums
+                        Kind.SAMPLER -> R.string.sampler
+                        Kind.PLUGIN -> R.string.plugin
+                        else -> R.string.synth
+                    }
+                    TextKey(stringResource(instrument), on = lower == 1) {
                         lower = 1
                         split = minOf(split, 0.36f) // the knobs need height
                     }
-                    TextKey(stringResource(R.string.mixer), on = lower == 2) { lower = 2 }
+                    TextKey(stringResource(R.string.track_fx), on = lower == 3) {
+                        lower = 3
+                        split = minOf(split, 0.36f)
+                    }
+                    TextKey(stringResource(R.string.mixer), on = lower == 2) {
+                        lower = 2
+                        if (daw.playPanel) split = minOf(split, 0.25f) // the faders need height
+                    }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         Box(Modifier.size(48.dp, 4.dp).background(Line))
                     }
                     Spacer(Modifier.width(200.dp))
                 }
                 when (lower) {
-                    1 -> SynthPage(daw, Modifier.weight(1f))
+                    1 -> {
+                        val track = (daw.preview ?: daw.song).track(daw.trackId)
+                        if (track?.kind == Kind.DRUMS) DrumPage(daw, track, Modifier.weight(1f))
+                        else if (track?.kind == Kind.PLUGIN) PluginPage(daw, track, Modifier.weight(1f))
+                        else SynthPage(daw, Modifier.weight(1f))
+                    }
+                    3 -> FxPage(daw, Modifier.weight(1f))
                     2 -> Mixer(daw, Modifier.weight(1f))
                     else -> PianoRoll(daw, Modifier.weight(1f))
                 }
             }
         }
+        if (playPanel) PlayPanel(daw, Modifier.fillMaxWidth().height(if (daw.stepEntry) 488.dp else 432.dp))
     }
 }
 
@@ -125,20 +151,19 @@ private fun Transport(daw: Daw) {
     val song = daw.song
     val notes = stringArrayResource(R.array.note_names)
     var keyMenu by remember { mutableStateOf(false) }
+    var scaleMenu by remember { mutableStateOf(false) }
+    var designing by rememberSaveable { mutableStateOf(false) }
     var typingTempo by rememberSaveable { mutableStateOf(false) }
     var projects by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().height(64.dp).background(Bar).padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    @Composable
+    fun Keys() {
         val ready = daw.engineError == ""
         IconKey(R.drawable.ic_stop, stringResource(R.string.stop), ready) { daw.stop() }
         IconKey(R.drawable.ic_play, stringResource(R.string.play), ready && !daw.playing, inverted = true) { daw.play() }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(8.dp))
         IconKey(R.drawable.ic_undo, stringResource(R.string.undo), daw.canUndo) { daw.undo() }
         IconKey(R.drawable.ic_redo, stringResource(R.string.redo), daw.canRedo) { daw.redo() }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(8.dp))
         IconKey(R.drawable.ic_minus, stringResource(R.string.slower), song.tempo > 40) {
             daw.edit { it.copy(tempo = it.tempo - 1) }
         }
@@ -146,9 +171,11 @@ private fun Transport(daw: Daw) {
         IconKey(R.drawable.ic_plus, stringResource(R.string.faster), song.tempo < 240) {
             daw.edit { it.copy(tempo = it.tempo + 1) }
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(8.dp))
+        val spelling = spell(song.keyRoot, song.scale.mask)
+        val german = notes.last() == "H"
         Box {
-            TextKey(notes[song.keyRoot]) { keyMenu = true }
+            TextKey(spelling.name(song.keyRoot, german)) { keyMenu = true }
             DropdownMenu(expanded = keyMenu, onDismissRequest = { keyMenu = false }) {
                 notes.forEachIndexed { i, name ->
                     DropdownMenuItem(
@@ -158,18 +185,65 @@ private fun Transport(daw: Daw) {
                 }
             }
         }
-        TextKey(stringResource(if (song.minor) R.string.minor else R.string.major)) {
-            daw.edit { it.copy(minor = !it.minor) }
+        Box {
+            TextKey(scaleName(song.scale)) { scaleMenu = true }
+            DropdownMenu(expanded = scaleMenu, onDismissRequest = { scaleMenu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.edit_scales)) },
+                    onClick = { designing = true; scaleMenu = false },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.detect_key)) },
+                    enabled = song.tracks.any { it.kind != Kind.DRUMS && it.clips.any { c -> c.notes.isNotEmpty() } },
+                    onClick = { daw.detectKey(); scaleMenu = false },
+                )
+                (factoryScales + daw.ownScales).forEach { scale ->
+                    DropdownMenuItem(
+                        text = { Text(scaleName(scale)) },
+                        onClick = { daw.edit { it.copy(scale = scale) }; scaleMenu = false },
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(8.dp))
         TextKey(stringResource(R.string.loop), on = song.loop?.on == true) {
             daw.edit { it.copy(loop = it.loop?.let { l -> l.copy(on = !l.on) } ?: Loop(0, maxOf(it.end(), BAR))) }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        TextKey(stringResource(if (daw.countingIn) R.string.counting_in else R.string.record), Modifier.width(128.dp), on = daw.recording) { daw.toggleRecording() }
+        val grid = when (daw.quantize) { SIXTEENTH -> "1/16"; PPQ / 2 -> "1/8"; PPQ -> "1/4"; else -> stringResource(R.string.off) }
+        TextKey(stringResource(R.string.quantize, grid)) { daw.cycleQuantize() }
+        TextKey(stringResource(R.string.play_panel), on = daw.playPanel) { daw.togglePlayPanel() }
+    }
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).background(Bar).padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { Keys() }
         TextKey(daw.project) { projects = true }
     }
-    if (projects) Projects(daw) { projects = false }
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        if (uri != null) daw.export(uri)
+    }
+    if (projects) Projects(daw, export = { projects = false; exporter.launch("${daw.project}.wav") }) { projects = false }
+    if (daw.exporting) {
+        AlertDialog(onDismissRequest = {}, confirmButton = {}, title = { Text(stringResource(R.string.exporting)) })
+    }
+    if (designing) ScaleDialog(daw) { designing = false }
     if (typingTempo) TempoDialog(daw) { typingTempo = false }
+}
+
+/** Major and minor are translated; the other scales keep their names from Live. */
+@Composable
+private fun scaleName(scale: MusicScale) = when (scale) {
+    MAJOR -> stringResource(R.string.major)
+    MINOR -> stringResource(R.string.minor)
+    else -> scale.name
 }
 
 @Composable
@@ -201,8 +275,8 @@ private fun Notice(daw: Daw) {
     val text = when {
         problem != null -> stringResource(problem)
         error == null -> stringResource(R.string.loading)
+        daw.loadingPlugin -> stringResource(R.string.plugin_loading)
         error != "" -> stringResource(R.string.failed, error)
-        daw.song.track(daw.trackId)?.kind == Kind.DRUMS -> stringResource(R.string.drums_silent)
         else -> return
     }
     val serious = problem != null || !error.isNullOrEmpty()
@@ -215,7 +289,7 @@ private fun Notice(daw: Daw) {
 }
 
 @Composable
-private fun Projects(daw: Daw, close: () -> Unit) {
+private fun Projects(daw: Daw, export: () -> Unit, close: () -> Unit) {
     var names by remember { mutableStateOf(daw.projects()) }
     var fresh by rememberSaveable { mutableStateOf("") }
     var doomed by remember { mutableStateOf<String?>(null) }
@@ -261,6 +335,11 @@ private fun Projects(daw: Daw, close: () -> Unit) {
                 Text(stringResource(R.string.create))
             }
         },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
+        dismissButton = {
+            TextButton(onClick = export, enabled = daw.engineError == "" && !daw.loadingPlugin && daw.song.end() > 0) {
+                Text(stringResource(R.string.export_wav))
+            }
+            TextButton(onClick = close) { Text(stringResource(R.string.close)) }
+        },
     )
 }

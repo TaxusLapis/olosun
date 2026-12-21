@@ -28,12 +28,18 @@ static int failures = 0;
 // plugin == false: the built-in synth
 static void run(char **argv, bool plugin) {
     Engine engine;
-    if (!plugin) {
-        engine.prepare(kRate);
-    } else if (!engine.load(argv[1], argv[2], kRate)) {
-        printf("FAIL: load: %s\n", engine.error().c_str());
-        ++failures;
-        return;
+    engine.prepare(kRate);
+    if (plugin) {  // the plugin on the first two tracks
+        for (int track = 0; track < 2; ++track) {
+            auto host = std::make_shared<PluginHost>();
+            if (!host->load(argv[1], argv[2], kRate)) {
+                printf("FAIL: load: %s\n", host->error().c_str());
+                ++failures;
+                return;
+            }
+            CHECK(!host->params().empty(), host->params().size());
+            engine.setPlugin(track, std::move(host));
+        }
     }
     const double quiet = 1e-3;
     Level l = play(engine, 0.1);
@@ -108,6 +114,20 @@ static void run(char **argv, bool plugin) {
     play(engine, 3.0);
     l = play(engine, 0.1);
     CHECK(l.left < quiet, l.left);
+    // an edit during playback lets a sounding note ring whose end is still there, and stops one whose end is gone
+    engine.setNotes({{{0, 60, 0.8f}, {2000, 60, 0}}, {}});
+    engine.play(0);
+    play(engine, 0.5);
+    engine.setNotes({{{0, 60, 0.8f}, {960, 72, 0.8f}, {970, 72, 0}, {2000, 60, 0}}, {}});
+    play(engine, 0.5);
+    l = play(engine, 0.3);
+    CHECK(l.left > 0.02, l.left);
+    engine.setNotes({{}, {}});
+    play(engine, 3.0);
+    l = play(engine, 0.1);
+    CHECK(l.left < quiet, l.left);
+    engine.stop();
+    play(engine, 0.1);
     // without a loop the song runs on past the old end
     engine.setNotes({{{0, 60, 0.8f}, {48, 60, 0}}, {}});
     engine.play(0);
@@ -129,6 +149,75 @@ static void run(char **argv, bool plugin) {
         engine.preview(0, 64);
         l = play(engine, 0.2);
         CHECK(l.left > 0.02, l.left);
+
+        // a drum track: the kick sounds, a loaded silent sample replaces it, effects and limiter are in the path
+        engine.setDrums(1, true);
+        engine.preview(1, 36);
+        l = play(engine, 0.2);
+        CHECK(l.left > 0.02, l.left);
+        play(engine, 2.0);
+        engine.setSample(1, 9, std::make_shared<const Sample>(Sample{std::vector<float>(4800, 0.0f), 1}));
+        engine.preview(1, 36);
+        l = play(engine, 0.2);
+        CHECK(l.left < quiet, l.left);
+        engine.setSample(1, 9, nullptr);
+        engine.setFx(1, TrackFx::kReverbMix, 1);
+        engine.preview(1, 36);
+        play(engine, 0.7);  // the kick itself has ended, the room has not
+        l = play(engine, 0.2);
+        CHECK(l.left > 1e-4, l.left);
+        engine.setFx(1, TrackFx::kReverbMix, 0);
+        engine.setCeiling(-24);
+        play(engine, 1.0);
+        engine.preview(1, 36);
+        l = play(engine, 0.2);
+        CHECK(l.left > 0.005 && l.left < 0.064, l.left);
+
+        // notes played by hand sound until released, and neither stop nor an edit cuts them
+        engine.setCeiling(0);
+        engine.live(0, 60, 0.8f);
+        engine.setNotes({{}, {}});
+        engine.stop();
+        play(engine, 0.5);
+        l = play(engine, 0.2);
+        CHECK(l.left > 0.02, l.left);
+        engine.live(0, 60, 0);
+        play(engine, 3.0);
+        l = play(engine, 0.1);
+        CHECK(l.left < quiet, l.left);
+
+        // count-in: one bar of clicks with the song silent, then the song from the asked tick
+        engine.setNotes({{{0, 48, 0.8f}, {384, 48, 0}}, {}});
+        engine.setGain(0, 0, 0);
+        engine.setCountIn(true);
+        engine.play(0);
+        l = play(engine, 0.04);
+        CHECK(l.left > 0.02, l.left);  // the click itself
+        CHECK(engine.position() < 0, engine.position());
+        play(engine, 2.0);
+        CHECK(std::abs(engine.position() - 8) <= 3, engine.position());
+        engine.setGain(0, 1, 1);
+        l = play(engine, 0.3);
+        CHECK(l.left > 0.02, l.left);
+        engine.stop();
+        play(engine, 3.0);
+
+        // a sampler track: silent without zones, sounds with one
+        engine.setCeiling(0);
+        engine.setDrums(1, false);
+        engine.setZones(1, std::make_shared<const ZoneSet>());
+        play(engine, 1.0);
+        engine.preview(1, 60);
+        l = play(engine, 0.2);
+        CHECK(l.left < quiet, l.left);
+        Zone zone;
+        zone.sample = std::make_shared<const Sample>(Sample{wave, 1});
+        zone.p = {60, 0, 0, 127, 1, 127, 1, 0, 0, 1, 0, 1, 1, 0, 0};
+        engine.setZones(1, std::make_shared<const ZoneSet>(ZoneSet{zone}));
+        engine.preview(1, 60);
+        l = play(engine, 0.2);
+        CHECK(l.left > 0.02, l.left);
+        engine.setZones(1, nullptr);
     }
 }
 

@@ -13,13 +13,47 @@ object Engine {
     external fun setParams(track: Int, values: FloatArray)
     /** [samples] holds whole frames of [WAVE_SIZE]; null removes the wave. */
     external fun setWave(track: Int, oscillator: Int, samples: FloatArray?)
+    /** The track plays the drum sampler instead of the synth. */
+    external fun setDrums(track: Int, drums: Boolean)
+    external fun setPads(track: Int, values: FloatArray)
+    external fun setFx(track: Int, values: FloatArray)
+    external fun setCeiling(decibels: Float)
+
+    /** Slow; call off the interface thread. Returns a handle, or 0 without audio; [pluginError] says if it worked. */
+    external fun loadPlugin(path: String, cacheDir: String): Long
+    external fun pluginError(handle: Long): String
+    external fun pluginNames(handle: Long): Array<String>
+    /** Five numbers per parameter: id, lowest, highest, preset, 1 if it goes in steps. */
+    external fun pluginRanges(handle: Long): DoubleArray
+    external fun setPluginParam(handle: Long, index: Int, value: Double)
+    /** 0: the track has no plugin. */
+    external fun setPlugin(track: Int, handle: Long)
+    external fun freePlugin(handle: Long)
+    /** Hands a recording over once; pads and zones then name it by [id]. */
+    external fun addSample(id: String, data: FloatArray, channels: Int)
+    external fun clearSamples()
+    external fun setPadSample(track: Int, pad: Int, id: String)
+    /** null [ids]: the track is not a sampler. */
+    external fun setZones(track: Int, ids: Array<String>?, params: FloatArray)
     external fun setTempo(bpm: Int)
     /** No loop unless [end] is after [start]. */
     external fun setLoop(start: Int, end: Int)
     external fun play(fromTick: Int)
     external fun stop()
     external fun preview(track: Int, key: Int)
+    /** Negative during the count-in. */
     external fun position(): Int
+    /** A note played by hand: [velocity] 0 ends it. */
+    external fun live(track: Int, key: Int, velocity: Float)
+    /** The next [play] first counts in one bar. */
+    external fun setCountIn(on: Boolean)
+    external fun setMetronome(on: Boolean)
+
+    /** Silences the device and resets the engine for [render]; returns the sample rate, 0 if there is no audio. */
+    external fun beginRender(): Int
+    /** The next interleaved stereo frames; only between [beginRender] and [endRender]. */
+    external fun render(out: FloatArray)
+    external fun endRender()
 
     /** Pauses the audio stream while the app is in the background. */
     external fun setActive(active: Boolean)

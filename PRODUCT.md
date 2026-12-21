@@ -34,4 +34,4 @@ See SPEC.md for the version 1 scope and what is excluded. German and English. Li
 
 ## Brand Commitments
 
-Name: Olóṣun. Own visual identity, not a copy of Ableton or of the Tonnetz plugin.
+Name: Olushun. Own visual identity, not a copy of Ableton or of the Tonnetz plugin.

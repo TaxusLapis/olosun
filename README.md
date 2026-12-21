@@ -1,7 +1,13 @@
-# Olóṣun
+# Olushun
 
-A free, open-source DAW for Android with plugin support. Early development: so far a single WebCLAP
-synthesizer plays one note on a tablet. The design is in [SPEC.md](SPEC.md).
+A free, open-source DAW for Android with plugin support, in early development. The design is in [SPEC.md](SPEC.md).
+
+So far: timeline, piano roll and mixer; a built-in synthesizer, sampler and drum sampler with EQ, compressor,
+delay, reverb and a limiter; a playing area with tone lattice, keyboard, fretboard and pads, chord path, step
+sequencer and scale designer; recording with count-in and quantize; USB MIDI keyboards; WAV export; WebCLAP
+instruments from a `.wasm` file with plain knobs.
+
+Still missing from version 1: plugin screens of their own, the plugin catalog, AAP, plugin bundles (`.tar.gz`).
 
 ## Build
 
@@ -11,6 +17,7 @@ Needs Android SDK 36, NDK 29.0.14206865, CMake 4.1.2 and a JDK (Android Studio's
 git clone --recursive https://github.com/TaxusLapis/olosun.git
 cd olosun
 ./gradlew assembleDebug           # app
+cmd /c scripts\host-test.bat      # synth, drum and effect tests on the PC (MSVC, no device)
 bash scripts/device-test.sh       # engine test on a connected device (Git Bash on Windows)
 ```
 

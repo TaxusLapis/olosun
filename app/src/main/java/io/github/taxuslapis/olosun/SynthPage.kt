@@ -4,13 +4,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,15 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,36 +32,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 private typealias P = SynthParam
 
@@ -81,7 +64,7 @@ private class Editor(private val daw: Daw, val track: Track) {
 @Composable
 fun SynthPage(daw: Daw, modifier: Modifier = Modifier) {
     val track = (daw.preview ?: daw.song).track(daw.trackId)
-    if (track == null || track.kind != Kind.INSTRUMENT) {
+    if (track == null || track.kind == Kind.DRUMS) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.no_synth), color = Dim, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
         }
@@ -93,14 +76,19 @@ fun SynthPage(daw: Daw, modifier: Modifier = Modifier) {
 
     Row(modifier.fillMaxSize()) {
         Column(Modifier.width(166.dp).fillMaxHeight().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(R.string.oscillators, R.string.filters, R.string.envelopes, R.string.unison).forEachIndexed { i, name ->
-                TextKey(stringResource(name), Modifier.fillMaxWidth(), on = tab == i) { tab = i }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    if (track.kind == Kind.SAMPLER) R.string.samples else R.string.oscillators, R.string.filters, R.string.envelopes, R.string.unison,
+                    R.string.modulation, R.string.effects, R.string.arpeggio,
+                ).forEachIndexed { i, name ->
+                    TextKey(stringResource(name), Modifier.fillMaxWidth(), on = tab == i) { tab = i }
+                }
             }
-            Spacer(Modifier.weight(1f))
-            Box {
+            // the ready-made sounds are built from oscillators
+            if (track.kind == Kind.INSTRUMENT) Box {
                 TextKey(stringResource(R.string.sounds), Modifier.fillMaxWidth()) { presets = true }
                 DropdownMenu(expanded = presets, onDismissRequest = { presets = false }) {
-                    val names = listOf(R.string.preset_pluck, R.string.preset_lead, R.string.preset_pad, R.string.preset_bass, R.string.preset_acid)
+                    val names = listOf(R.string.preset_pluck, R.string.preset_lead, R.string.preset_pad, R.string.preset_bass, R.string.preset_acid, R.string.preset_sequence)
                     Preset.entries.forEach { preset ->
                         DropdownMenuItem(
                             text = { Text(stringResource(names[preset.ordinal])) },
@@ -113,30 +101,21 @@ fun SynthPage(daw: Daw, modifier: Modifier = Modifier) {
         // scrolls when a large font or a low divider leaves too little room
         Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(8.dp)) {
             when (tab) {
-                0 -> Oscillators(daw, editor)
+                0 -> if (track.kind == Kind.SAMPLER) SamplerZones(daw, track) else Oscillators(daw, editor)
                 1 -> Filters(editor)
                 2 -> Envelopes(editor)
-                else -> Unison(editor)
+                3 -> Unison(editor)
+                4 -> Modulation(editor)
+                5 -> Effects(editor)
+                else -> Arpeggio(editor)
             }
         }
     }
 }
 
 @Composable
-private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
-
-/** Mutually exclusive keys for a stepped parameter. */
-@Composable
-private fun Choice(editor: Editor, param: P, names: List<Int>) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        names.forEachIndexed { i, name ->
-            val room = if (name == R.string.wave_hyper) 1.3f else 1f // the longest word
-            TextKey(stringResource(name), Modifier.weight(room), on = editor.sound[param].roundToInt() == i, inset = 2.dp) {
-                editor.commit { it.with(param, i.toFloat()) }
-            }
-        }
-    }
-}
+private fun Choice(editor: Editor, param: P, names: List<Int>) =
+    Choice(editor.sound[param].roundToInt(), names) { i -> editor.commit { it.with(param, i.toFloat()) } }
 
 @Composable
 private fun Oscillators(daw: Daw, editor: Editor) {
@@ -443,80 +422,111 @@ private fun RowScope.Envelope(editor: Editor, name: Int, params: List<P>) {
     }
 }
 
-private fun percent(v: Float) = "${(v * 100).roundToInt()} %"
-private fun hertz(v: Float) = if (v < 1000) "${v.roundToInt()} Hz" else "%.1f kHz".format(v / 1000)
-private fun seconds(v: Float) = if (v < 1) "${(v * 1000).roundToInt()} ms" else "%.1f s".format(v)
+private val shapeNames = listOf(R.string.wave_sine, R.string.wave_triangle, R.string.wave_saw, R.string.lfo_square, R.string.lfo_random)
+private val sourceNames = listOf(
+    R.string.mod_off, R.string.mod_lfo1, R.string.mod_lfo2, R.string.mod_filter_env, R.string.mod_velocity, R.string.mod_key,
+)
+private val targetNames = listOf(
+    R.string.mod_pitch, R.string.mod_pitch2, R.string.cutoff, R.string.resonance, R.string.mod_shape, R.string.position,
+    R.string.osc_mix, R.string.fm, R.string.volume_knob, R.string.mod_pan,
+)
 
-/** Drag up or down to turn; double tap returns to the preset value. */
+/** Two LFOs, and four slots that each lead one source to one target. */
+@Composable
+private fun Modulation(editor: Editor) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.width(368.dp)) {
+            listOf(
+                Triple(R.string.mod_lfo1, P.LFO1_RATE, P.LFO1_SHAPE),
+                Triple(R.string.mod_lfo2, P.LFO2_RATE, P.LFO2_SHAPE),
+            ).forEach { (name, rate, shape) ->
+                Heading(stringResource(name))
+                Choice(editor, shape, shapeNames)
+                Knob(editor, rate, R.string.rate, ::rate)
+            }
+        }
+        listOf(
+            Triple(P.MOD1_SOURCE, P.MOD1_TARGET, P.MOD1_AMOUNT), Triple(P.MOD2_SOURCE, P.MOD2_TARGET, P.MOD2_AMOUNT),
+            Triple(P.MOD3_SOURCE, P.MOD3_TARGET, P.MOD3_AMOUNT), Triple(P.MOD4_SOURCE, P.MOD4_TARGET, P.MOD4_AMOUNT),
+        ).forEachIndexed { i, (source, target, amount) ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Heading(stringResource(R.string.mod_slot, i + 1))
+                Pick(editor, source, sourceNames, R.string.mod_from)
+                Pick(editor, target, targetNames, R.string.mod_to)
+                Knob(editor, amount, R.string.mod_amount) { "%+d %%".format((it * 100).roundToInt()) }
+            }
+        }
+    }
+}
+
+/** A stepped parameter with too many values for a row of keys. */
+@Composable
+private fun Pick(editor: Editor, param: P, names: List<Int>, title: Int) {
+    var open by remember { mutableStateOf(false) }
+    Text(stringResource(title), color = Dim, style = MaterialTheme.typography.labelMedium)
+    Box {
+        TextKey(stringResource(names[editor.sound[param].roundToInt()]) + " ▾", Modifier.fillMaxWidth(), inset = 4.dp) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            names.forEachIndexed { i, name ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(name)) },
+                    onClick = { editor.commit { it.with(param, i.toFloat()) }; open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Effects(editor: Editor) {
+    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+        Column {
+            Heading(stringResource(R.string.distortion))
+            Knob(editor, P.DISTORTION, R.string.amount, ::percent)
+        }
+        Column {
+            Heading(stringResource(R.string.chorus))
+            Row {
+                Knob(editor, P.CHORUS, R.string.amount, ::percent)
+                Knob(editor, P.CHORUS_RATE, R.string.rate, ::rate)
+            }
+        }
+        Column {
+            Heading(stringResource(R.string.phaser))
+            Row {
+                Knob(editor, P.PHASER, R.string.amount, ::percent)
+                Knob(editor, P.PHASER_RATE, R.string.rate, ::rate)
+            }
+        }
+    }
+}
+
+/** Plays the held keys one after the other, in time with the song. */
+@Composable
+private fun Arpeggio(editor: Editor) {
+    Column(Modifier.width(640.dp)) {
+        Heading(stringResource(R.string.direction))
+        Choice(
+            editor, P.ARP_MODE,
+            listOf(R.string.mod_off, R.string.arp_up, R.string.arp_down, R.string.arp_up_down, R.string.lfo_random, R.string.arp_played),
+        )
+        Heading(stringResource(R.string.note_value))
+        Choice(editor, P.ARP_RATE, listOf(R.string.quarter, R.string.eighth, R.string.sixteenth, R.string.thirty_second))
+        Row {
+            Knob(editor, P.ARP_OCTAVES, R.string.octave_range, steps = true) { "${it.roundToInt()}" }
+            Knob(editor, P.ARP_GATE, R.string.gate, ::percent)
+        }
+    }
+}
+
+private fun rate(v: Float) = if (v < 10) "%.2f Hz".format(v) else "%.1f Hz".format(v)
 @Composable
 private fun Knob(editor: Editor, param: P, name: Int, format: (Float) -> String) = Knob(editor, param, name, false, format)
 
 @Composable
-private fun Knob(editor: Editor, param: P, name: Int, steps: Boolean, format: (Float) -> String) {
-    val value = editor.sound[param]
-    val label = stringResource(name)
-    val color = trackColor(editor.track.id)
-    var shown by remember(value) { mutableFloatStateOf(value) }
-    var start by remember { mutableFloatStateOf(0f) }
-    var carry by remember { mutableFloatStateOf(0f) } // finger travel not yet turned into whole steps
-    val stepPx = with(LocalDensity.current) { 60.dp.toPx() }
-    val latest by rememberUpdatedState(editor)
-    fun turn(to: Float) {
-        shown = if (steps) to.roundToInt().toFloat() else to
-        latest.hear { it.with(param, shown) }
-    }
-    fun commit() = latest.commit { it.with(param, shown) }
-    val touch = object : Touch() {
-        override fun doubleTap(at: Offset) { turn(param.preset); commit() }
-        override fun dragStart(at: Offset) { start = param.position(shown) }
-        override fun drag(total: Offset) = turn(param.value(start - total.y / 600f))
-        override fun dragEnd() = commit()
-        // two fingers: up or down, one step for every stretch of travel
-        override fun transform(centre: Offset, pan: Offset, zoom: Float) {
-            carry -= pan.y
-            val steps = (carry / stepPx).toInt()
-            if (steps == 0) return
-            carry -= steps * stepPx
-            turn(param.step(shown, steps))
-        }
-        override fun transformEnd() { carry = 0f; commit() }
-    }
-    fun nudge(n: Int) { turn(param.step(shown, n)); commit() }
-    Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StepKey(R.drawable.ic_minus, stringResource(R.string.decrease, label)) { nudge(-1) }
-            Canvas(
-                Modifier.size(72.dp).touch(touch).semantics {
-                    contentDescription = label
-                    progressBarRangeInfo = ProgressBarRangeInfo(param.position(shown), 0f..1f)
-                    setProgress { p -> turn(param.value(p)); commit(); true }
-                },
-            ) { dial(param.position(shown), color) }
-            StepKey(R.drawable.ic_plus, stringResource(R.string.increase, label)) { nudge(1) }
-        }
-        Text(label, color = Dim, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
-        Text(format(shown), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-    }
-}
-
-/** A narrow tall key beside a knob: one tap, one step. */
-@Composable
-private fun StepKey(icon: Int, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.width(28.dp).height(56.dp).clip(RoundedCornerShape(2.dp)).background(RowLight)
-            .clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Icon(painterResource(icon), null, Modifier.size(16.dp), tint = Ink) }
-}
-
-private fun DrawScope.dial(position: Float, color: androidx.compose.ui.graphics.Color) {
-    val width = 7.dp.toPx()
-    val inset = Offset(width / 2, width / 2)
-    val box = Size(size.width - width, size.height - width)
-    drawArc(Faint, 135f, 270f, useCenter = false, topLeft = inset, size = box, style = Stroke(width))
-    drawArc(color, 135f, 270f * position, useCenter = false, topLeft = inset, size = box, style = Stroke(width))
-    val angle = (135 + 270 * position) * PI.toFloat() / 180
-    val direction = Offset(cos(angle), sin(angle))
-    val radius = box.width / 2
-    drawLine(Ink, center + direction * (radius * 0.4f), center + direction * (radius * 0.85f), 4.dp.toPx(), StrokeCap.Round)
-}
+private fun Knob(editor: Editor, param: P, name: Int, steps: Boolean, format: (Float) -> String) = Knob(
+    param, editor.sound[param], stringResource(name), trackColor(editor.track.id), format,
+    hear = { v -> editor.hear { it.with(param, v) } },
+    commit = { v -> editor.commit { it.with(param, v) } },
+    stepped = steps,
+)

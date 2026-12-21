@@ -2,6 +2,9 @@
 #include <oboe/Oboe.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,9 +17,11 @@ struct Audio : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
     Engine engine;
     std::shared_ptr<oboe::AudioStream> stream;
     int rate = 0;
+    std::atomic<bool> offline{false};  // the engine is rendering a file, the device gets silence
 
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream *, void *data, int32_t frames) override {
-        engine.render(static_cast<float *>(data), static_cast<uint32_t>(frames));
+        if (offline) std::memset(data, 0, sizeof(float) * 2 * frames);
+        else engine.render(static_cast<float *>(data), static_cast<uint32_t>(frames));
         return oboe::DataCallbackResult::Continue;
     }
 
@@ -47,6 +52,22 @@ struct Audio : oboe::AudioStreamDataCallback, oboe::AudioStreamErrorCallback {
 };
 
 Audio *audio = nullptr;  // lives as long as the process
+
+// recordings by their id, so that a zone or pad change does not copy the audio again; one control thread
+std::map<std::string, std::shared_ptr<const Sample>> samples;
+
+std::string text(JNIEnv *env, jstring s) {
+    if (!s) return "";
+    const char *chars = env->GetStringUTFChars(s, nullptr);
+    std::string result = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(s, chars);
+    return result;
+}
+
+std::shared_ptr<const Sample> sample(const std::string &id) {
+    const auto found = samples.find(id);
+    return found == samples.end() ? nullptr : found->second;
+}
 
 }  // namespace
 
@@ -110,6 +131,101 @@ JNI(void, setWave)(JNIEnv *env, jobject, jint track, jint oscillator, jfloatArra
     }
     audio->engine.setWave(track, oscillator, std::move(table));
 }
+JNI(void, setDrums)(JNIEnv *, jobject, jint track, jboolean drums) {
+    if (audio) audio->engine.setDrums(track, drums);
+}
+// DrumKit::kParamCount values for each pad in turn
+JNI(void, setPads)(JNIEnv *env, jobject, jint track, jfloatArray values) {
+    if (!audio) return;
+    const jsize n = std::min<jsize>(env->GetArrayLength(values), DrumKit::kPads * DrumKit::kParamCount);
+    float v[DrumKit::kPads * DrumKit::kParamCount];
+    env->GetFloatArrayRegion(values, 0, n, v);
+    for (int i = 0; i < n; ++i) audio->engine.setPad(track, i / DrumKit::kParamCount, i % DrumKit::kParamCount, v[i]);
+}
+JNI(void, setFx)(JNIEnv *env, jobject, jint track, jfloatArray values) {
+    if (!audio) return;
+    const jsize n = std::min<jsize>(env->GetArrayLength(values), TrackFx::kParamCount);
+    float v[TrackFx::kParamCount];
+    env->GetFloatArrayRegion(values, 0, n, v);
+    for (int i = 0; i < n; ++i) audio->engine.setFx(track, i, v[i]);
+}
+// Plugins are loaded on a background thread and handed over by their handle; 0 is no plugin.
+// The handle owns one reference; the engine takes its own.
+using Plugin = std::shared_ptr<PluginHost>;
+JNI(jlong, loadPlugin)(JNIEnv *env, jobject, jstring path, jstring cacheDir) {
+    if (!audio) return 0;
+    auto host = std::make_shared<PluginHost>();
+    host->load(text(env, path).c_str(), text(env, cacheDir).c_str(), audio->rate);
+    return reinterpret_cast<jlong>(new Plugin(std::move(host)));
+}
+// empty if the plugin loaded
+JNI(jstring, pluginError)(JNIEnv *env, jobject, jlong handle) {
+    return env->NewStringUTF((*reinterpret_cast<Plugin *>(handle))->error().c_str());
+}
+JNI(jobjectArray, pluginNames)(JNIEnv *env, jobject, jlong handle) {
+    const auto &params = (*reinterpret_cast<Plugin *>(handle))->params();
+    jobjectArray names = env->NewObjectArray(static_cast<jsize>(params.size()), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < params.size(); ++i) {
+        std::string name = params[i].name;  // JNI wants valid UTF-8, and the file is not trusted
+        for (auto &c : name)
+            if (static_cast<unsigned char>(c) >= 0x80 || static_cast<unsigned char>(c) < 0x20) c = '?';
+        jstring s = env->NewStringUTF(name.c_str());
+        env->SetObjectArrayElement(names, static_cast<jsize>(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return names;
+}
+// five numbers for each parameter: id, lowest, highest, preset, stepped
+JNI(jdoubleArray, pluginRanges)(JNIEnv *env, jobject, jlong handle) {
+    const auto &params = (*reinterpret_cast<Plugin *>(handle))->params();
+    std::vector<jdouble> out;
+    for (const auto &p : params)
+        out.insert(out.end(), {static_cast<double>(p.id), p.min, p.max, p.preset, p.stepped ? 1.0 : 0.0});
+    jdoubleArray array = env->NewDoubleArray(static_cast<jsize>(out.size()));
+    env->SetDoubleArrayRegion(array, 0, static_cast<jsize>(out.size()), out.data());
+    return array;
+}
+JNI(void, setPluginParam)(JNIEnv *, jobject, jlong handle, jint index, jdouble value) {
+    if (handle) (*reinterpret_cast<Plugin *>(handle))->setParam(index, value);
+}
+JNI(void, setPlugin)(JNIEnv *, jobject, jint track, jlong handle) {
+    if (audio) audio->engine.setPlugin(track, handle ? *reinterpret_cast<Plugin *>(handle) : nullptr);
+}
+JNI(void, freePlugin)(JNIEnv *, jobject, jlong handle) { delete reinterpret_cast<Plugin *>(handle); }
+JNI(void, setCeiling)(JNIEnv *, jobject, jfloat decibels) {
+    if (audio) audio->engine.setCeiling(decibels);
+}
+JNI(void, addSample)(JNIEnv *env, jobject, jstring id, jfloatArray data, jint channels) {
+    if (channels < 1 || channels > 2) return;
+    auto next = std::make_shared<Sample>();
+    next->channels = channels;
+    next->data.resize(static_cast<size_t>(env->GetArrayLength(data) / channels) * channels);
+    env->GetFloatArrayRegion(data, 0, static_cast<jsize>(next->data.size()), next->data.data());
+    samples[text(env, id)] = std::move(next);
+}
+// sounding pads and zones keep their own reference
+JNI(void, clearSamples)(JNIEnv *, jobject) { samples.clear(); }
+// an empty id returns the pad to the built-in sound
+JNI(void, setPadSample)(JNIEnv *env, jobject, jint track, jint pad, jstring id) {
+    if (audio) audio->engine.setSample(track, pad, sample(text(env, id)));
+}
+// Zone i plays ids[i] with Zone::kParamCount values from params; null ids: the track is not a sampler.
+JNI(void, setZones)(JNIEnv *env, jobject, jint track, jobjectArray ids, jfloatArray params) {
+    if (!audio) return;
+    std::shared_ptr<ZoneSet> zones;
+    if (ids) {
+        const jsize count = std::min<jsize>(env->GetArrayLength(ids),
+                                            env->GetArrayLength(params) / Zone::kParamCount);
+        zones = std::make_shared<ZoneSet>(count);
+        for (jsize i = 0; i < count; ++i) {
+            auto id = static_cast<jstring>(env->GetObjectArrayElement(ids, i));
+            (*zones)[i].sample = sample(text(env, id));
+            env->DeleteLocalRef(id);
+            env->GetFloatArrayRegion(params, i * Zone::kParamCount, Zone::kParamCount, (*zones)[i].p.data());
+        }
+    }
+    audio->engine.setZones(track, std::move(zones));
+}
 JNI(void, setTempo)(JNIEnv *, jobject, jint bpm) {
     if (audio) audio->engine.setTempo(bpm);
 }
@@ -126,8 +242,43 @@ JNI(void, preview)(JNIEnv *, jobject, jint track, jint key) {
     if (audio && key >= 0 && key < 128 && track >= 0) audio->engine.preview(track, key);
 }
 JNI(void, setActive)(JNIEnv *, jobject, jboolean active) {
-    if (!audio || !audio->stream) return;
+    if (!audio || !audio->stream || audio->offline) return;
     if (active) audio->stream->requestStart();
     else audio->stream->requestPause();
+}
+// Stops the device and starts the engine afresh, so that it can be rendered into a file. Returns the sample rate.
+JNI(void, live)(JNIEnv *, jobject, jint track, jint key, jfloat velocity) {
+    if (audio) audio->engine.live(track, key, velocity);
+}
+JNI(void, setCountIn)(JNIEnv *, jobject, jboolean on) {
+    if (audio) audio->engine.setCountIn(on);
+}
+JNI(void, setMetronome)(JNIEnv *, jobject, jboolean on) {
+    if (audio) audio->engine.setMetronome(on);
+}
+JNI(jint, beginRender)(JNIEnv *, jobject) {
+    if (!audio || !audio->stream) return 0;
+    audio->offline = true;
+    audio->stream->stop();  // returns once no callback runs any more
+    audio->engine.stop();
+    audio->engine.setMetronome(false);
+    audio->engine.setCountIn(false);
+    audio->engine.prepare(audio->rate);  // no voices or echoes left over
+    return audio->rate;
+}
+// the next stereo frames of the song; only between beginRender and endRender
+JNI(void, render)(JNIEnv *env, jobject, jfloatArray out) {
+    if (!audio || !audio->offline) return;
+    jfloat *samples = env->GetFloatArrayElements(out, nullptr);
+    if (!samples) return;
+    audio->engine.render(samples, static_cast<uint32_t>(env->GetArrayLength(out) / 2));
+    env->ReleaseFloatArrayElements(out, samples, 0);
+}
+JNI(void, endRender)(JNIEnv *, jobject) {
+    if (!audio || !audio->stream) return;
+    audio->engine.stop();
+    audio->engine.prepare(audio->rate);
+    audio->offline = false;
+    audio->stream->requestStart();
 }
 JNI(jint, position)(JNIEnv *, jobject) { return audio ? audio->engine.position() : 0; }

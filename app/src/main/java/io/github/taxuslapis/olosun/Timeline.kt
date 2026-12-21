@@ -1,5 +1,7 @@
 package io.github.taxuslapis.olosun
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -287,7 +289,14 @@ private fun TrackHead(daw: Daw, track: Track) {
         Column(Modifier.padding(start = 12.dp)) {
             Text(track.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             Text(
-                stringResource(if (track.kind == Kind.DRUMS) R.string.drums else R.string.instrument),
+                stringResource(
+                    when (track.kind) {
+                        Kind.DRUMS -> R.string.drums
+                        Kind.SAMPLER -> R.string.sampler
+                        Kind.INSTRUMENT -> R.string.instrument
+                        Kind.PLUGIN -> R.string.plugin
+                    },
+                ),
                 style = MaterialTheme.typography.labelSmall, color = Dim,
             )
         }
@@ -303,11 +312,17 @@ private fun TrackHead(daw: Daw, track: Track) {
 @Composable
 private fun AddTrack(daw: Daw) {
     var menu by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) daw.addPlugin(uri)
+    }
     Box(Modifier.padding(12.dp)) {
-        val names = stringResource(R.string.synth) to stringResource(R.string.drums)
+        val kinds = listOf(
+            Kind.INSTRUMENT to stringResource(R.string.synth), Kind.DRUMS to stringResource(R.string.drums),
+            Kind.SAMPLER to stringResource(R.string.sampler),
+        )
         if (daw.song.tracks.size < MAX_TRACKS) TextKey(stringResource(R.string.add_track)) { menu = true }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            listOf(Kind.INSTRUMENT to names.first, Kind.DRUMS to names.second).forEach { (kind, name) ->
+            kinds.forEach { (kind, name) ->
                 DropdownMenuItem(
                     text = { Text(name) },
                     onClick = {
@@ -317,6 +332,10 @@ private fun AddTrack(daw: Daw) {
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.plugin_file)) },
+                onClick = { picker.launch(arrayOf("application/wasm", "application/octet-stream")); menu = false },
+            )
         }
     }
 }

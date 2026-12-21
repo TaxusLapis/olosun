@@ -15,7 +15,7 @@ data class Clip(val id: Int, val start: Int, val length: Int = BAR, val notes: L
     val end get() = start + length
 }
 
-enum class Kind { INSTRUMENT, DRUMS }
+enum class Kind { INSTRUMENT, DRUMS, SAMPLER, PLUGIN }
 
 data class Track(
     val id: Int,
@@ -26,7 +26,11 @@ data class Track(
     val mute: Boolean = false,
     val solo: Boolean = false,
     val clips: List<Clip> = emptyList(),
-    val sound: Sound = Sound(), // of the built-in synth
+    val sound: Sound = Sound(), // of the synth; a sampler uses it for filters, envelopes and modulation
+    val kit: List<Pad> = List(PADS) { Pad() }, // of a drum track
+    val zones: List<Zone> = emptyList(), // of a sampler track
+    val fx: List<Float> = FxParam.entries.map { it.preset },
+    val plugin: PluginRef? = null,
 )
 
 /** A note on ([velocity] > 0) or off at an absolute [tick]. */
@@ -35,13 +39,20 @@ data class Event(val tick: Int, val pitch: Int, val velocity: Float)
 /** A range of whole bars that repeats while playing; [end] is after the last bar. */
 data class Loop(val start: Int, val end: Int, val on: Boolean = true)
 
+/** A step of the sequencer; no notes is a rest. */
+data class Step(val notes: List<Int>, val length: Int = SIXTEENTH)
+
+const val MAX_STEPS = 32
+
 data class Song(
     val tempo: Int = 120,
     val keyRoot: Int = 0,
-    val minor: Boolean = false,
+    val scale: MusicScale = MAJOR,
     val master: Float = 0.8f,
     val tracks: List<Track> = emptyList(),
     val loop: Loop? = null,
+    val steps: List<Step> = emptyList(),
+    val limiter: Float = FxParam.CEILING, // of the sum of all tracks, in dB
 )
 
 fun Song.track(id: Int) = tracks.firstOrNull { it.id == id }
@@ -52,7 +63,10 @@ fun Song.updateTrack(id: Int, change: (Track) -> Track) =
 
 fun Song.addTrack(name: String, kind: Kind) =
     if (tracks.size >= MAX_TRACKS) this
-    else copy(tracks = tracks + Track((tracks.maxOfOrNull { it.id } ?: 0) + 1, name, kind))
+    else {
+        val sound = if (kind == Kind.SAMPLER) samplerSound() else Sound()
+        copy(tracks = tracks + Track((tracks.maxOfOrNull { it.id } ?: 0) + 1, name, kind, sound = sound))
+    }
 
 /** Dragged from [from] to [to], in either direction: snapped outwards to whole bars, at least one. */
 fun Song.setLoop(from: Int, to: Int): Song {
@@ -145,3 +159,17 @@ fun Song.resizeClip(trackId: Int, clipId: Int, length: Int) = updateTrack(trackI
 
 /** The tick after the last clip. */
 fun Song.end() = tracks.maxOfOrNull { t -> t.clips.maxOfOrNull { it.end } ?: 0 } ?: 0
+
+/** Writes the steps into a new clip on a track, at the bar of [tick] or, where that is taken, after the last clip. */
+fun Song.stepsToClip(trackId: Int, tick: Int): Song {
+    val track = track(trackId) ?: return this
+    val total = steps.sumOf { it.length }
+    if (steps.all { it.notes.isEmpty() }) return this
+    val length = (total + BAR - 1) / BAR * BAR
+    var start = tick.coerceAtLeast(0) / BAR * BAR
+    if (track.clips.any { start < it.end && it.start < start + length }) start = (track.clips.maxOf { it.end } + BAR - 1) / BAR * BAR
+    var at = 0
+    val notes = steps.flatMap { step -> step.notes.map { Note(at, step.length, it) }.also { at += step.length } }
+    val clip = Clip((track.clips.maxOfOrNull { it.id } ?: 0) + 1, start, length, notes)
+    return updateTrack(trackId) { it.copy(clips = it.clips + clip) }
+}

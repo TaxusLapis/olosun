@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -90,7 +91,7 @@ private fun Strip(daw: Daw, track: Track) {
             modifier = Modifier.semantics { contentDescription = panLabel },
         )
         Fader(
-            track.volume, trackColor(track.id), stringResource(R.string.volume, track.name), Modifier.weight(1f),
+            track.volume, trackColor(track.id), stringResource(R.string.volume, track.name), Modifier.weight(1f).heightIn(min = 48.dp),
             onMove = { v -> daw.hear { song -> song.updateTrack(track.id) { it.copy(volume = v) } } },
             onDone = { v -> daw.edit { song -> song.updateTrack(track.id) { it.copy(volume = v) } } },
         )
@@ -139,6 +140,6 @@ private fun Fader(
         val top = size.height * (1f - shown)
         drawRect(Line, style = Stroke(1.dp.toPx()))
         drawRect(color.copy(alpha = 0.35f), Offset(0f, top), Size(size.width, size.height - top))
-        drawRect(color, Offset(0f, (top - 4.dp.toPx()).coerceIn(0f, size.height - 8.dp.toPx())), Size(size.width, 8.dp.toPx()))
+        drawRect(color, Offset(0f, (top - 4.dp.toPx()).coerceAtMost(size.height - 8.dp.toPx()).coerceAtLeast(0f)), Size(size.width, 8.dp.toPx()))
     }
 }

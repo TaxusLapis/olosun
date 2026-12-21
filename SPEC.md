@@ -1,4 +1,4 @@
-# Olóṣun: design
+# Olushun: design
 
 Agreed in the design interview, 2026-12-20.
 
@@ -16,7 +16,11 @@ Agreed in the design interview, 2026-12-20.
 - Timeline where clips are placed and repeated left to right. No clip launcher.
 - Clips hold piano-roll notes. Drums are edited in the piano roll with drum names as rows (Ableton style).
 - One tempo per song, undo, project saving, mixer, WAV export, USB MIDI keyboard.
-- Built in: synth, drum sampler, EQ, delay, reverb, limiter, compressor.
+- Built in: synth, sampler, drum sampler, EQ, delay, reverb, limiter, compressor.
+- The sampler takes Ableton Live's Sampler as its model (added 2026-12-21; own implementation and look): zones over
+  keys and velocities, root key and tuning, start, end, loop (forward or back and forth, with crossfade), reverse,
+  and the synth's filters, envelopes, LFOs, unison and arpeggiator. No warping or slicing.
+- Each track has a fixed chain: EQ, compressor, delay, reverb. The limiter sits on the sum.
 - The synth takes the Access Virus as its model (own implementation: no ROM emulation, no Access name, logo or presets).
 
 ### Plugins

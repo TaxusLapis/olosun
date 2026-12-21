@@ -40,14 +40,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val rowHeight = 48.dp
-private val velocityHeight = 80.dp
 
 /** General MIDI drum keys, top row first; same order as R.array.drum_names. */
-private val drumKeys = listOf(49, 51, 50, 46, 47, 45, 42, 39, 38, 36)
+val drumKeys = listOf(49, 51, 50, 46, 47, 45, 42, 39, 38, 36)
 private val melodicKeys = (127 downTo 0).toList()
-
-private val majorSteps = setOf(0, 2, 4, 5, 7, 9, 11)
-private val minorSteps = setOf(0, 2, 3, 5, 7, 8, 10)
 
 /** A note being dragged: what it was, and what it will become on release. */
 private data class NoteDrag(val from: Note, val to: Note, val resize: Boolean)
@@ -189,10 +185,11 @@ private fun Grid(daw: Daw, track: Track, clip: Clip, modifier: Modifier) {
 
     val measurer = rememberTextMeasurer()
     val small = MaterialTheme.typography.labelMedium
-    val scale = if (daw.song.minor) minorSteps else majorSteps
-    fun inKey(pitch: Int) = (pitch - daw.song.keyRoot).mod(12) in scale
+    fun inKey(pitch: Int) = daw.song.scale.mask.has(pitch - daw.song.keyRoot)
+    val spelling = spell(daw.song.keyRoot, daw.song.scale.mask)
+    val german = noteNames.last() == "H"
     fun name(pitch: Int) =
-        if (drums) drumNames[drumKeys.indexOf(pitch)] else noteNames[pitch % 12] + (pitch / 12 - 1)
+        if (drums) drumNames[drumKeys.indexOf(pitch)] else spelling.nameWithOctave(pitch, german)
 
     val color = trackColor(track.id)
     val notes = clip.notes.map { n -> drag?.takeIf { it.from == n }?.to ?: stroked?.takeIf { original == n } ?: n }
@@ -239,13 +236,22 @@ private fun Grid(daw: Daw, track: Track, clip: Clip, modifier: Modifier) {
                     drawRect(color.copy(alpha = 0.35f + 0.5f * note.velocity), Offset(x, y), box)
                     drawRect(color, Offset(x, y), Size(box.width, 4.dp.toPx()))
                 }
+                // recorded on this round, not yet in the clip
+                for ((id, take) in daw.takes) {
+                    val index = keys.indexOf(take.pitch)
+                    if (id != track.id || index < 0 || take.start < clip.start || take.start >= clip.end) continue
+                    val x = (take.start - clip.start) * perTick - shownX
+                    val box = Size((take.end - take.start) * perTick, row - 6.dp.toPx())
+                    drawRect(Accent.copy(alpha = 0.6f), Offset(x, index * row - shownY + 3.dp.toPx()), box)
+                }
                 val head = (daw.position - clip.start) * perTick - shownX
                 if (daw.position in clip.start until clip.end) {
                     drawLine(Accent, Offset(head, 0f), Offset(head, size.height), strokeWidth = 2.dp.toPx())
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().height(velocityHeight).background(Bar)) {
+        // next to the play area the notes need the height more
+        Row(Modifier.fillMaxWidth().height(if (daw.playPanel) 40.dp else 80.dp).background(Bar)) {
             Box(Modifier.width(keyWidth).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                 Text(laneLabel, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = Dim)
             }
