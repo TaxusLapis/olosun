@@ -141,13 +141,13 @@ fun PlayPanel(daw: Daw, modifier: Modifier = Modifier) {
             views.forEachIndexed { i, name -> TextKey(stringResource(name), on = shown == i) { view = i } }
             TextKey(stringResource(R.string.hold), Modifier.padding(start = 16.dp), on = daw.hold) { daw.toggleHold() }
             TextKey(stringResource(R.string.steps), on = daw.stepEntry) { daw.toggleStepEntry() }
+            Text(stringResource(R.string.strength, velocity), Modifier.padding(start = 16.dp), style = MaterialTheme.typography.titleSmall)
+            Slider(velocity.toFloat(), { velocity = it.roundToInt() }, Modifier.width(160.dp), valueRange = 1f..127f)
             if (shown != 2 && !(shown == 3 && track?.kind == Kind.DRUMS)) {
                 IconKey(R.drawable.ic_minus, stringResource(R.string.octave_down), octave > 1) { octave-- }
                 Text(look.nameWithOctave(12 * (octave + 1) + daw.song.keyRoot), style = MaterialTheme.typography.titleSmall)
                 IconKey(R.drawable.ic_plus, stringResource(R.string.octave_up), octave < 7) { octave++ }
             }
-            Text(stringResource(R.string.strength, velocity), Modifier.padding(start = 16.dp), style = MaterialTheme.typography.titleSmall)
-            Slider(velocity.toFloat(), { velocity = it.roundToInt() }, Modifier.width(160.dp), valueRange = 1f..127f)
             if (shown == 0) {
                 TextKey(stringResource(if (realPitches) R.string.real_pitches else R.string.from_root)) { realPitches = !realPitches }
                 TextKey(stringResource(R.string.size_test)) { daw.releaseAll(); sizeTest = true }
@@ -188,7 +188,9 @@ private fun PathStrip(daw: Daw, look: Look) {
             Text("${i + 1}  ${describe(mask, look.spelling, look.root, look.german)}", style = MaterialTheme.typography.titleSmall)
         }
         // the same height with and without the key
-        if (daw.path.isEmpty()) Spacer(Modifier.height(48.dp)) else TextKey(stringResource(R.string.clear_path)) { daw.clearPath() }
+        if (daw.path.isEmpty()) Box(Modifier.height(48.dp), contentAlignment = Alignment.CenterStart) {
+            Text(stringResource(R.string.path_empty), color = Dim, style = MaterialTheme.typography.titleSmall)
+        } else TextKey(stringResource(R.string.clear_path)) { daw.clearPath() }
     }
 }
 

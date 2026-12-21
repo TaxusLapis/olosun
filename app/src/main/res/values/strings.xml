@@ -228,4 +228,6 @@
     <string name="size_test_row">Spacing %1$d dp: %2$d%% hit, %3$.1f s</string>
     <string name="size_test_result">Recommended: %1$d dp (now %2$d dp)</string>
     <string name="size_test_again">Again</string>
+    <string name="tracks">Tracks</string>
+    <string name="path_empty">Notes and chords you tap appear here.</string>
 </resources>

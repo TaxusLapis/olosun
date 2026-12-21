@@ -88,6 +88,10 @@ private fun Screen(daw: Daw) {
     val barHeight = 56.dp
     val barPx = with(LocalDensity.current) { barHeight.toPx() }
     val playPanel = daw.playPanel
+    // above the play area there is height for one view only, so the timeline becomes a tab there
+    var timeline by rememberSaveable { mutableStateOf(false) }
+    val tracks = playPanel && timeline
+    fun show(view: Int) { lower = view; timeline = false }
 
     Column(Modifier.fillMaxSize().background(Ground).safeDrawingPadding()) {
         Transport(daw)
@@ -96,40 +100,41 @@ private fun Screen(daw: Daw) {
             val space = (constraints.maxHeight - barPx).coerceAtLeast(1f)
             val top = with(LocalDensity.current) { (space * split).toDp() }
             Column {
-                Timeline(daw, Modifier.fillMaxWidth().height(top))
+                if (!playPanel) Timeline(daw, Modifier.fillMaxWidth().height(top))
                 // the tab bar is also the handle that divides the screen
                 Row(
                     Modifier.fillMaxWidth().height(barHeight).background(Bar)
-                        .draggable(rememberDraggableState { split = (split + it / space).coerceIn(0.2f, 0.75f) }, Orientation.Vertical)
+                        .draggable(rememberDraggableState { split = (split + it / space).coerceIn(0.2f, 0.75f) }, Orientation.Vertical, enabled = !playPanel)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextKey(stringResource(R.string.piano_roll), on = lower == 0) { lower = 0 }
+                    if (playPanel) TextKey(stringResource(R.string.tracks), on = tracks) { timeline = true }
+                    TextKey(stringResource(R.string.piano_roll), on = !tracks && lower == 0) { show(0) }
                     val instrument = when (daw.song.track(daw.trackId)?.kind) {
                         Kind.DRUMS -> R.string.drums
                         Kind.SAMPLER -> R.string.sampler
                         Kind.PLUGIN -> R.string.plugin
                         else -> R.string.synth
                     }
-                    TextKey(stringResource(instrument), on = lower == 1) {
-                        lower = 1
+                    TextKey(stringResource(instrument), on = !tracks && lower == 1) {
+                        show(1)
                         split = minOf(split, 0.36f) // the knobs need height
                     }
-                    TextKey(stringResource(R.string.track_fx), on = lower == 3) {
-                        lower = 3
+                    TextKey(stringResource(R.string.track_fx), on = !tracks && lower == 3) {
+                        show(3)
                         split = minOf(split, 0.36f)
                     }
-                    TextKey(stringResource(R.string.mixer), on = lower == 2) {
-                        lower = 2
-                        if (daw.playPanel) split = minOf(split, 0.25f) // the faders need height
+                    TextKey(stringResource(R.string.mixer), on = !tracks && lower == 2) { show(2) }
+                    if (!playPanel) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(48.dp, 4.dp).background(Line))
+                        }
+                        Spacer(Modifier.width(200.dp))
                     }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(48.dp, 4.dp).background(Line))
-                    }
-                    Spacer(Modifier.width(200.dp))
                 }
-                when (lower) {
+                if (tracks) Timeline(daw, Modifier.fillMaxWidth().weight(1f))
+                else when (lower) {
                     1 -> {
                         val track = (daw.preview ?: daw.song).track(daw.trackId)
                         if (track?.kind == Kind.DRUMS) DrumPage(daw, track, Modifier.weight(1f))

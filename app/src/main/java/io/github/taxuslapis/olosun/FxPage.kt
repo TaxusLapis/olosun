@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** The effects of the selected track, and the limiter on the sum of all. */
+/** The effects of the selected track. */
 @Composable
 fun FxPage(daw: Daw, modifier: Modifier = Modifier) {
     val song = daw.preview ?: daw.song
@@ -97,14 +97,6 @@ fun FxPage(daw: Daw, modifier: Modifier = Modifier) {
                 }
                 knob(FxParam.REVERB_DAMP, R.string.damping, percent)
             }
-        }
-        Column {
-            Heading(stringResource(R.string.master))
-            Knob(
-                CeilingScale, song.limiter, stringResource(R.string.limiter), Ink, db,
-                hear = { v -> daw.hear { it.copy(limiter = v) } },
-                commit = { v -> daw.edit { it.copy(limiter = v) } },
-            )
         }
     }
 }

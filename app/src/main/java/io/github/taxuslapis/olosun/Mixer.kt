@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private val stripWidth = 120.dp
+private val masterWidth = 144.dp // room for the limiter knob
 
 @Composable
 fun Mixer(daw: Daw, modifier: Modifier = Modifier) {
@@ -51,7 +52,7 @@ fun Mixer(daw: Daw, modifier: Modifier = Modifier) {
             }
         }
         Column(
-            Modifier.width(stripWidth).fillMaxHeight().background(Bar).padding(8.dp),
+            Modifier.width(masterWidth).fillMaxHeight().background(Bar).padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val name = stringResource(R.string.master)
@@ -60,6 +61,11 @@ fun Mixer(daw: Daw, modifier: Modifier = Modifier) {
                 daw.song.master, Ink, stringResource(R.string.volume, name), Modifier.weight(1f).padding(top = 8.dp),
                 onMove = { v -> daw.hear { it.copy(master = v) } },
                 onDone = { v -> daw.edit { it.copy(master = v) } },
+            )
+            Knob(
+                CeilingScale, (daw.preview ?: daw.song).limiter, stringResource(R.string.limiter), Ink, { "%+.1f dB".format(it) },
+                hear = { v -> daw.hear { it.copy(limiter = v) } },
+                commit = { v -> daw.edit { it.copy(limiter = v) } },
             )
         }
     }

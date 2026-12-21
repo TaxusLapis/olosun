@@ -188,7 +188,7 @@
     <string name="export_wav">Als WAV exportieren</string>
     <string name="exporting">Exportiert…</string>
     <string name="export_failed">Der Song konnte nicht exportiert werden.</string>
-    <string name="lattice">Gitternetz</string>
+    <string name="lattice">Tonnetz</string>
     <string name="keyboard">Tasten</string>
     <string name="fretboard">Griffbrett</string>
     <string name="pads">Pads</string>
@@ -228,4 +228,6 @@
     <string name="size_test_row">Abstand %1$d dp: %2$d%% getroffen, %3$.1f s</string>
     <string name="size_test_result">Empfehlung: %1$d dp (jetzt %2$d dp)</string>
     <string name="size_test_again">Noch einmal</string>
+    <string name="tracks">Spuren</string>
+    <string name="path_empty">Angetippte Töne und Akkorde erscheinen hier.</string>
 </resources>
