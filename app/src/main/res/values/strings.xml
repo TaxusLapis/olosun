@@ -218,7 +218,7 @@
     <string name="edit_scales">Edit scales…</string>
     <string name="detect_key">Detect key</string>
     <string name="plugin">Plugin</string>
-    <string name="plugin_file">Plugin from file (.wasm)…</string>
+    <string name="plugin_file">Plugin from file (.wasm, .tar.gz)…</string>
     <string name="plugin_loading">Loading plugin…</string>
     <string name="plugin_failed">This file is not a usable WebCLAP instrument.</string>
     <string name="plugin_missing">%1$s is not loaded.</string>

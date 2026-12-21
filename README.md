@@ -5,9 +5,9 @@ A free, open-source DAW for Android with plugin support, in early development. T
 So far: timeline, piano roll and mixer; a built-in synthesizer, sampler and drum sampler with EQ, compressor,
 delay, reverb and a limiter; a playing area with tone lattice, keyboard, fretboard and pads, chord path, step
 sequencer and scale designer; recording with count-in and quantize; USB MIDI keyboards; WAV export; WebCLAP
-instruments from a `.wasm` file with plain knobs.
+instruments from a `.wasm` file or a `.tar.gz` bundle, with plain knobs.
 
-Still missing from version 1: plugin screens of their own, the plugin catalog, AAP, plugin bundles (`.tar.gz`).
+Still missing from version 1: plugin screens of their own, the plugin catalog, AAP.
 
 ## Build
 

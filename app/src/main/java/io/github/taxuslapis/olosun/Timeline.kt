@@ -334,7 +334,7 @@ private fun AddTrack(daw: Daw) {
             }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.plugin_file)) },
-                onClick = { picker.launch(arrayOf("application/wasm", "application/octet-stream")); menu = false },
+                onClick = { picker.launch(arrayOf("application/wasm", "application/gzip", "application/x-gzip", "application/octet-stream")); menu = false },
             )
         }
     }

@@ -347,7 +347,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
         val from = project
         thread {
             val result = runCatching {
-                val name = fileName(uri).substringBeforeLast('.').take(60)
+                val name = fileName(uri).removeSuffix(".gz").removeSuffix(".tar").substringBeforeLast('.').take(60)
                 PluginRef(name, pluginFiles.add(readFile(uri, MAX_PLUGIN_BYTES)))
             }
             getApplication<Application>().mainExecutor.execute {

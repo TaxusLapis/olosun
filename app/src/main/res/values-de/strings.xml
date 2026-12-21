@@ -218,7 +218,7 @@
     <string name="edit_scales">Tonleitern bearbeiten…</string>
     <string name="detect_key">Tonart erkennen</string>
     <string name="plugin">Plugin</string>
-    <string name="plugin_file">Plugin aus Datei (.wasm)…</string>
+    <string name="plugin_file">Plugin aus Datei (.wasm, .tar.gz)…</string>
     <string name="plugin_loading">Plugin wird geladen…</string>
     <string name="plugin_failed">Die Datei ist kein brauchbares WebCLAP-Instrument.</string>
     <string name="plugin_missing">%1$s ist nicht geladen.</string>

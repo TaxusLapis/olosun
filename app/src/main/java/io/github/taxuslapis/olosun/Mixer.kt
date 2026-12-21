@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 private val stripWidth = 120.dp
 private val masterWidth = 144.dp // room for the limiter knob
@@ -95,6 +96,11 @@ private fun Strip(daw: Daw, track: Track) {
             // same colour on both sides: pan has no "amount", only a position
             colors = SliderDefaults.colors(activeTrackColor = Line, inactiveTrackColor = Line),
             modifier = Modifier.semantics { contentDescription = panLabel },
+        )
+        val percent = (pan * 100).roundToInt()
+        Text(
+            if (percent == 0) "C" else if (percent < 0) "L ${-percent}" else "R $percent",
+            color = Dim, style = MaterialTheme.typography.labelMedium,
         )
         Fader(
             track.volume, trackColor(track.id), stringResource(R.string.volume, track.name), Modifier.weight(1f).heightIn(min = 48.dp),
