@@ -36,8 +36,15 @@ port(${W}.cpp "WASMTIME_WASI_DIR_PERMS_READ, WASMTIME_WASI_FILE_PERMS_READ" "fal
 port(${W}.cpp "continueChecker(wasmtime_context_t *context" "continueChecker(const wasmtime_context_t *context")
 port(${W}.h "continueChecker(wasmtime_context_t *context" "continueChecker(const wasmtime_context_t *context")
 
+# Plugins built with threads import shared memory, which Wasmtime leaves off unless asked (WCLAP needs it).
+port(${W}.cpp "auto error = wasmtime_config_cache_config_load" "wasmtime_config_shared_memory_set(config, true);\n\tauto error = wasmtime_config_cache_config_load")
+
 # Wasmtime 51 checks this buffer length; the bridge always passed 1.
 port(${W}.h "argsAndResults, 1, &trap" "argsAndResults, argN, &trap")
+
+# The bridge leaves the host's CLAP version and names at zero; a plugin that checks them refuses to be created.
+set(F _generic/wclap-plugin-factory.h)
+port(${F} "auto hostPtr = scoped.copyAcross(module.hostTemplate);" "module.hostTemplate.clap_version = {CLAP_VERSION_MAJOR, CLAP_VERSION_MINOR, CLAP_VERSION_REVISION};\n\t\tmodule.hostTemplate.name = scoped.writeString(\"Olushun\");\n\t\tmodule.hostTemplate.vendor = scoped.writeString(\"Olushun\");\n\t\tmodule.hostTemplate.url = scoped.writeString(\"\");\n\t\tmodule.hostTemplate.version = scoped.writeString(\"0.2\");\n\t\tauto hostPtr = scoped.copyAcross(module.hostTemplate);")
 
 add_library(plugin_host STATIC plugin_host.cpp engine.cpp synth.cpp wavetable.cpp drums.cpp fx.cpp webview_stub.cpp ${PORT}/wclap-bridge.cpp ${PORT}/${W}.cpp)
 target_include_directories(plugin_host PUBLIC
