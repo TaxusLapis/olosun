@@ -1,0 +1,12 @@
+{
+  "plugins": [
+    {
+      "name": "MNO",
+      "author": "Charlie Culbert",
+      "license": "MIT",
+      "url": "https://raw.githubusercontent.com/charCulbert/char-wclaps/59e7c0d9f2b03fd2b1e82dd57bb61782ff59bfc3/MNO.wclap.tar.gz",
+      "sha256": "758390d0ad9aa284975dd85facaacdca4529e1c1be281bb4f3064820d22f6bb6",
+      "size": 229491
+    }
+  ]
+}

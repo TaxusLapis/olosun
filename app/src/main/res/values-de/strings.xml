@@ -232,4 +232,10 @@
     <string name="size_test_again">Noch einmal</string>
     <string name="tracks">Spuren</string>
     <string name="path_empty">Angetippte Töne und Akkorde erscheinen hier.</string>
+    <string name="plugin_catalog">Plugin aus Katalog…</string>
+    <string name="catalog_title">Plugin-Katalog</string>
+    <string name="catalog_loading">Liste wird geladen…</string>
+    <string name="catalog_failed">Der Katalog ist nicht erreichbar.</string>
+    <string name="catalog_empty">Der Katalog ist leer.</string>
+    <string name="retry">Erneut versuchen</string>
 </resources>

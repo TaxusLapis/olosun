@@ -378,15 +378,42 @@ class Daw(app: Application) : AndroidViewModel(app) {
         return null
     }
 
-    /** Takes a .wasm file in and puts it on a new track. */
-    fun addPlugin(uri: Uri) {
+    /** Takes a .wasm file or bundle in and puts it on a new track. */
+    fun addPlugin(uri: Uri) = takePlugin {
+        val name = fileName(uri).removeSuffix(".gz").removeSuffix(".tar").substringBeforeLast('.').take(60)
+        name to readFile(uri, MAX_PLUGIN_BYTES)
+    }
+
+    /** null while the list is on its way. */
+    var catalog by mutableStateOf<Result<List<CatalogEntry>>?>(null)
+        private set
+
+    fun loadCatalog() {
+        catalog = null
+        thread {
+            val result = runCatching { parseCatalog(fetch(CATALOG_URL, MAX_CATALOG_BYTES).decodeToString()) }
+            result.onFailure { Log.w("Olosun", "cannot read the catalog", it) }
+            getApplication<Application>().mainExecutor.execute { catalog = result }
+        }
+    }
+
+    fun addFromCatalog(entry: CatalogEntry) = takePlugin {
+        val bytes = fetch(entry.url, entry.size)
+        require(entry.matches(bytes)) { "not the file the catalog lists" }
+        entry.name to bytes
+    }
+
+    /** [source] gives name and file, and runs off the interface thread. */
+    private fun takePlugin(source: () -> Pair<String, ByteArray>) {
         val from = project
+        loads++
         thread {
             val result = runCatching {
-                val name = fileName(uri).removeSuffix(".gz").removeSuffix(".tar").substringBeforeLast('.').take(60)
-                PluginRef(name, pluginFiles.add(readFile(uri, MAX_PLUGIN_BYTES)))
+                val (name, bytes) = source()
+                PluginRef(name, pluginFiles.add(bytes))
             }
             getApplication<Application>().mainExecutor.execute {
+                loads--
                 if (project != from || song.tracks.size >= MAX_TRACKS) return@execute
                 result.onFailure { Log.w("Olosun", "cannot take plugin", it); problem = R.string.plugin_failed }
                 result.onSuccess { ref ->

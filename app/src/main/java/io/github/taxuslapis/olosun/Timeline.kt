@@ -312,6 +312,8 @@ private fun TrackHead(daw: Daw, track: Track) {
 @Composable
 private fun AddTrack(daw: Daw) {
     var menu by remember { mutableStateOf(false) }
+    var catalog by remember { mutableStateOf(false) }
+    if (catalog) CatalogDialog(daw) { catalog = false }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) daw.addPlugin(uri)
     }
@@ -332,6 +334,10 @@ private fun AddTrack(daw: Daw) {
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.plugin_catalog)) },
+                onClick = { catalog = true; menu = false },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.plugin_file)) },
                 onClick = { picker.launch(arrayOf("application/wasm", "application/gzip", "application/x-gzip", "application/octet-stream")); menu = false },

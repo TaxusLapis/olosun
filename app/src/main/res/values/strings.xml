@@ -232,4 +232,10 @@
     <string name="size_test_again">Again</string>
     <string name="tracks">Tracks</string>
     <string name="path_empty">Notes and chords you tap appear here.</string>
+    <string name="plugin_catalog">Plugin from catalog…</string>
+    <string name="catalog_title">Plugin catalog</string>
+    <string name="catalog_loading">Loading the list…</string>
+    <string name="catalog_failed">The catalog could not be reached.</string>
+    <string name="catalog_empty">The catalog is empty.</string>
+    <string name="retry">Try again</string>
 </resources>

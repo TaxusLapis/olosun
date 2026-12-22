@@ -94,6 +94,7 @@ fun PluginScreen(daw: Daw, track: Track, loaded: Any, modifier: Modifier = Modif
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = true
+                settings.blockNetworkLoads = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 // any frame of the page can reach this; all it can do is talk to its own plugin

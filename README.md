@@ -8,7 +8,8 @@ sequencer and scale designer; recording with count-in and quantize; USB MIDI key
 instruments from a `.wasm` file or a `.tar.gz` bundle, with plain knobs.
 
 A plugin that brings its own page (CLAP webview) shows it in the app; plugin timers are not supported yet.
-Still missing from version 1: the plugin catalog, AAP.
+Plugins tried on a tablet are listed in [catalog.json](catalog.json); the app reads that list from GitHub when the
+catalog is opened and only accepts the listed bytes. Still missing from version 1: AAP.
 
 ## Build
 
