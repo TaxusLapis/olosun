@@ -88,6 +88,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
 
     /** A plugin instance in memory: one per track. */
     private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>) {
+        val screen = Engine.pageUri(handle).isNotEmpty().also { Engine.pageClose(handle) }
         val applied = DoubleArray(params.size) { params[it].preset.toDouble() }
     }
     private val pluginFiles = PluginFiles(File(app.filesDir, "plugins"))
@@ -100,6 +101,40 @@ class Daw(app: Application) : AndroidViewModel(app) {
 
     /** The knobs of the track's plugin, null while it is not loaded. */
     fun pluginParams(track: Track): List<PluginParam>? = instances[track.id]?.takeIf { it.id == track.plugin?.id }?.params
+
+    /** Whether the track's plugin brings a screen of its own. */
+    fun hasScreen(track: Track): Boolean =
+        instances[track.id]?.takeIf { it.id == track.plugin?.id }?.screen == true
+
+    /** A second handle on the track's plugin for its page, 0 while there is none. The caller frees it. */
+    fun sharePlugin(track: Track): Long =
+        instances[track.id]?.takeIf { it.id == track.plugin?.id }?.let { Engine.sharePlugin(it.handle) } ?: 0L
+
+    private val turned = HashMap<Int, HashMap<Long, Double>>() // by track id, not yet in the song
+
+    private fun withTurned(state: Song): Song = turned.entries.fold(state) { song, (track, values) ->
+        song.updateTrack(track) { t -> t.copy(plugin = t.plugin?.let { it.copy(params = it.params + values) }) }
+    }
+
+    /** Takes over what the plugin turned on its own page; [keepTurned] makes it an edit. True if there was anything. */
+    fun followPlugin(track: Track): Boolean {
+        val plugin = instances[track.id] ?: return false
+        val changed = Engine.pluginChanged(plugin.handle)
+        for (i in changed.indices step 2) {
+            val index = changed[i].toInt()
+            plugin.applied[index] = changed[i + 1]  // the plugin has it already
+            turned.getOrPut(track.id) { HashMap() }[plugin.params[index].id] = changed[i + 1]
+        }
+        if (changed.isEmpty()) return false
+        hear(::withTurned)
+        return true
+    }
+
+    fun keepTurned() {
+        if (turned.isEmpty()) return
+        edit(::withTurned)
+        turned.clear()
+    }
 
     /** null while the synth loads, empty when ready, otherwise what went wrong. */
     var engineError by mutableStateOf<String?>(null)
@@ -141,6 +176,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
         stop()
         releaseAll()
         stepNotes.clear()
+        turned.clear()
         path = emptyList()
         stepMark = loaded.steps.size
         history = History(loaded)

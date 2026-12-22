@@ -223,6 +223,8 @@
     <string name="plugin_failed">Die Datei ist kein brauchbares WebCLAP-Instrument.</string>
     <string name="plugin_missing">%1$s ist nicht geladen.</string>
     <string name="plugin_no_knobs">%1$s hat keine Einstellungen.</string>
+    <string name="plugin_screen">Plugin-Ansicht</string>
+    <string name="plugin_knobs">Drehregler</string>
     <string name="size_test">Größentest</string>
     <string name="size_test_task">Tippe auf die markierte Stelle · %1$d / %2$d</string>
     <string name="size_test_row">Abstand %1$d dp: %2$d%% getroffen, %3$.1f s</string>

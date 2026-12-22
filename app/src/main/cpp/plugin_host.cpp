@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 #include "wclap-bridge.h"
 
@@ -37,9 +38,18 @@ const clap_event_header_t *eventGet(const clap_input_events_t *list, uint32_t in
     return &e.header;
 }
 
-bool dropEvent(const clap_output_events_t *, const clap_event_header_t *) { return true; }
-
 constexpr uint32_t kKnobsPerBlock = 32;  // the rest follow in the next block
+constexpr size_t kMaxResource = 32 << 20;
+constexpr uint32_t kMaxMessage = 1 << 20;
+constexpr size_t kMaxQueued = 512;
+
+int64_t collect(const clap_ostream_t *stream, const void *buffer, uint64_t size) {
+    auto *data = static_cast<std::vector<uint8_t> *>(stream->ctx);
+    if (size > kMaxResource - data->size()) return -1;
+    const auto *bytes = static_cast<const uint8_t *>(buffer);
+    data->insert(data->end(), bytes, bytes + size);
+    return static_cast<int64_t>(size);
+}
 
 }  // namespace
 
@@ -77,11 +87,14 @@ bool PluginHost::load(const char *path, const char *cacheDir, double sampleRate)
     host_.vendor = "Olushun";
     host_.url = "";
     host_.version = "0.2";
-    host_.get_extension = [](const clap_host_t *, const char *) -> const void * { return nullptr; };
-    // shortcut: host requests are ignored; restarts and main-thread callbacks come with the plugin screens.
+    host_.host_data = this;
+    host_.get_extension = hostExtension;
+    // shortcut: restart and process requests are ignored, the engine processes every block anyway
     host_.request_restart = [](const clap_host_t *) {};
     host_.request_process = [](const clap_host_t *) {};
-    host_.request_callback = [](const clap_host_t *) {};
+    host_.request_callback = [](const clap_host_t *host) {
+        static_cast<PluginHost *>(host->host_data)->callbackWanted_ = true;
+    };
 
     // shortcut: a file with several plugins offers only its first
     plugin_ = factory->create_plugin(factory, &host_, factory->get_plugin_descriptor(factory, 0)->id);
@@ -98,6 +111,7 @@ bool PluginHost::load(const char *path, const char *cacheDir, double sampleRate)
     readParams();
     active_ = plugin_->activate(plugin_, sampleRate, 1, kMaxFrames);
     if (!active_) return fail("the plugin did not activate");
+    page_ = static_cast<const clap_plugin_webview_t *>(plugin_->get_extension(plugin_, CLAP_EXT_WEBVIEW));
     return true;
 }
 
@@ -120,10 +134,95 @@ void PluginHost::readParams() {
     }
     values_ = std::make_unique<std::atomic<double>[]>(params_.size());
     changed_ = std::make_unique<std::atomic<bool>[]>(params_.size());
+    turned_ = std::make_unique<std::atomic<bool>[]>(params_.size());
     for (size_t i = 0; i < params_.size(); ++i) {
         values_[i] = params_[i].preset;
         changed_[i] = false;
+        turned_[i] = false;
     }
+}
+
+const void *PluginHost::hostExtension(const clap_host_t *, const char *id) {
+    static const clap_host_webview_t webview{pageSend};
+    return std::strcmp(id, CLAP_EXT_WEBVIEW) ? nullptr : &webview;
+}
+
+bool PluginHost::pageSend(const clap_host_t *host, const void *data, uint32_t size) {
+    auto *self = static_cast<PluginHost *>(host->host_data);
+    std::lock_guard<std::mutex> lock(self->outbox_);
+    if (!self->pageOpen_ || size > kMaxMessage || self->toPage_.size() >= kMaxQueued) return false;
+    const auto *bytes = static_cast<const uint8_t *>(data);
+    self->toPage_.emplace_back(bytes, bytes + size);
+    return true;
+}
+
+std::string PluginHost::pageUri() {
+    std::lock_guard<std::mutex> lock(main_);
+    if (!active_ || !page_) return "";
+    char uri[1024] = {};
+    if (page_->get_uri(plugin_, uri, sizeof(uri)) <= 0) return "";
+    uri[sizeof(uri) - 1] = 0;
+    if (uri[0] != '/') return "";  // only pages the plugin serves itself
+    std::lock_guard<std::mutex> out(outbox_);
+    pageOpen_ = true;
+    return uri;
+}
+
+bool PluginHost::pageResource(const char *path, std::string &mime, std::vector<uint8_t> &data) {
+    std::lock_guard<std::mutex> lock(main_);
+    if (!page_) return false;
+    char type[256] = {};
+    clap_ostream_t stream{&data, collect};
+    if (!page_->get_resource(plugin_, path, type, sizeof(type), &stream)) return false;
+    type[sizeof(type) - 1] = 0;
+    mime = type;
+    return true;
+}
+
+void PluginHost::pageReceive(const uint8_t *data, uint32_t size) {
+    std::lock_guard<std::mutex> lock(main_);
+    if (page_ && size <= kMaxMessage) page_->receive(plugin_, data, size);
+}
+
+std::vector<std::vector<uint8_t>> PluginHost::pagePoll() {
+    {
+        std::lock_guard<std::mutex> lock(main_);
+        // shortcut: no clap timers; a plugin that animates its page from one needs them
+        if (plugin_ && callbackWanted_.exchange(false)) plugin_->on_main_thread(plugin_);
+    }
+    std::lock_guard<std::mutex> out(outbox_);
+    return std::exchange(toPage_, {});
+}
+
+void PluginHost::pageClose() {
+    std::lock_guard<std::mutex> out(outbox_);
+    pageOpen_ = false;
+    toPage_.clear();
+}
+
+std::vector<std::pair<uint32_t, double>> PluginHost::takeChanged() {
+    std::vector<std::pair<uint32_t, double>> result;
+    for (size_t i = 0; i < params_.size(); ++i)
+        if (turned_[i].exchange(false)) result.emplace_back(static_cast<uint32_t>(i), values_[i].load());
+    return result;
+}
+
+bool PluginHost::takeEvent(const clap_output_events_t *list, const clap_event_header_t *header) {
+    if (header->space_id != CLAP_CORE_EVENT_SPACE_ID || header->type != CLAP_EVENT_PARAM_VALUE ||
+        header->size < sizeof(clap_event_param_value_t))
+        return true;
+    auto *self = static_cast<PluginHost *>(list->ctx);
+    const auto *event = reinterpret_cast<const clap_event_param_value_t *>(header);
+    for (size_t i = 0; i < self->params_.size(); ++i) {
+        const Param &p = self->params_[i];
+        if (p.id != event->param_id) continue;
+        if (std::isfinite(event->value)) {
+            self->values_[i] = std::clamp(event->value, p.min, p.max);
+            self->turned_[i] = true;
+        }
+        break;
+    }
+    return true;
 }
 
 void PluginHost::setParam(uint32_t index, double value) {
@@ -154,7 +253,7 @@ bool PluginHost::process(const NoteEvent *notes, uint32_t count, float *left, fl
 
     Events events{knobs, knobCount, notes, count, {}};
     clap_input_events_t in{&events, eventCount, eventGet};
-    clap_output_events_t out{nullptr, dropEvent};
+    clap_output_events_t out{this, takeEvent};
 
     float *channelData[2] = {left, right};
     clap_audio_buffer_t output{};

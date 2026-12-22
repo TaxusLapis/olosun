@@ -1,5 +1,6 @@
 // Runs on the tablet: engine_test <plugin.wasm> <cache dir>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <vector>
 
@@ -25,10 +26,63 @@ static int failures = 0;
 #define CHECK(cond, value) \
     if (!(cond)) { printf("FAIL line %d: %s (got %g)\n", __LINE__, #cond, static_cast<double>(value)); ++failures; }
 
+// A CBOR text (shorter than 24 bytes), and the messages of the clap.webview pages that Signalsmith's host knows.
+static void put(std::vector<uint8_t> &out, const char *text) {
+    out.push_back(static_cast<uint8_t>(0x60 + strlen(text)));
+    out.insert(out.end(), text, text + strlen(text));
+}
+static void putNumber(std::vector<uint8_t> &out, double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    out.push_back(0xfb);
+    for (int shift = 56; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(bits >> shift));
+}
+
+// A plugin with its own page: the page loads, the plugin answers it, and a knob turned there arrives here.
+static void checkPage(PluginHost &host, Engine &engine) {
+    const std::string uri = host.pageUri();
+    if (uri.empty()) return;
+    printf("plugin page %s\n", uri.c_str());
+    std::string mime;
+    std::vector<uint8_t> data;
+    CHECK(host.pageResource(uri.c_str(), mime, data) && mime.rfind("text/html", 0) == 0, data.size());
+
+    std::vector<uint8_t> ready{0xa1};
+    put(ready, "type");
+    put(ready, "ready");
+    host.pageReceive(ready.data(), ready.size());
+    play(engine, 0.05);
+    const size_t answers = host.pagePoll().size();
+    CHECK(answers > 0, answers);
+
+    const auto &param = host.params()[0];
+    for (const char *type : {"begin", "value", "end"}) {
+        const bool value = !strcmp(type, "value");
+        std::vector<uint8_t> message{static_cast<uint8_t>(value ? 0xa3 : 0xa2)};
+        put(message, "type");
+        put(message, type);
+        put(message, "id");
+        message.push_back(0x1a);
+        for (int shift = 24; shift >= 0; shift -= 8) message.push_back(static_cast<uint8_t>(param.id >> shift));
+        if (value) {
+            put(message, "value");
+            putNumber(message, param.max);
+        }
+        host.pageReceive(message.data(), message.size());
+    }
+    play(engine, 0.05);
+    const auto turned = host.takeChanged();
+    CHECK(turned.size() == 1 && turned[0].first == 0 && turned[0].second == param.max, turned.size());
+    host.setParam(0, param.preset);
+    play(engine, 0.05);
+    host.pageClose();
+}
+
 // plugin == false: the built-in synth
 static void run(char **argv, bool plugin) {
     Engine engine;
     engine.prepare(kRate);
+    std::shared_ptr<PluginHost> first;
     if (plugin) {  // the plugin on the first two tracks
         for (int track = 0; track < 2; ++track) {
             auto host = std::make_shared<PluginHost>();
@@ -38,12 +92,14 @@ static void run(char **argv, bool plugin) {
                 return;
             }
             CHECK(!host->params().empty(), host->params().size());
+            if (track == 0) first = host;
             engine.setPlugin(track, std::move(host));
         }
     }
     const double quiet = 1e-3;
     Level l = play(engine, 0.1);
     CHECK(l.left < quiet, l.left);
+    if (first) checkPage(*first, engine);
 
     // one quarter note on the second beat (at 120 BPM: from 0.5 s to 1.0 s)
     engine.setTempo(120);

@@ -2,10 +2,13 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "clap/all.h"
+#include "clap/ext/draft/webview.h"
 #include "note_event.h"
 
 
@@ -34,12 +37,26 @@ public:
     // Any thread; the audio thread passes the value on with the next block.
     void setParam(uint32_t index, double value);
 
+    // The plugin's own page (clap.webview). All of these may run on any thread but the audio thread.
+    // Where the page starts, as a path for pageResource(); empty if the plugin has none.
+    std::string pageUri();
+    bool pageResource(const char *path, std::string &mime, std::vector<uint8_t> &data);
+    void pageReceive(const uint8_t *data, uint32_t size);
+    // Lets the plugin do what it asked the main thread for, and returns what it has to say to the page.
+    std::vector<std::vector<uint8_t>> pagePoll();
+    void pageClose();
+    // Parameters the plugin changed itself since the last call, as (index, value).
+    std::vector<std::pair<uint32_t, double>> takeChanged();
+
     // Audio thread. Fills left and right with frames <= kMaxFrames samples; false if nothing was produced.
     bool process(const NoteEvent *events, uint32_t count, float *left, float *right, uint32_t frames);
 
 private:
     bool fail(const char *message);
     void readParams();
+    static const void *hostExtension(const clap_host_t *host, const char *id);
+    static bool pageSend(const clap_host_t *host, const void *data, uint32_t size);
+    static bool takeEvent(const clap_output_events_t *list, const clap_event_header_t *header);
 
     void *wclap_ = nullptr;
     const clap_plugin_t *plugin_ = nullptr;
@@ -51,4 +68,12 @@ private:
     std::vector<Param> params_;
     std::unique_ptr<std::atomic<double>[]> values_;
     std::unique_ptr<std::atomic<bool>[]> changed_;
+    std::unique_ptr<std::atomic<bool>[]> turned_;  // by the plugin, not yet taken
+
+    const clap_plugin_webview_t *page_ = nullptr;
+    std::mutex main_;    // CLAP's main-thread calls, one at a time
+    std::mutex outbox_;  // taken inside main_, never the other way round
+    std::vector<std::vector<uint8_t>> toPage_;
+    bool pageOpen_ = false;
+    std::atomic<bool> callbackWanted_{false};
 };

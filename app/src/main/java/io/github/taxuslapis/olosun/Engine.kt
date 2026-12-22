@@ -26,6 +26,16 @@ object Engine {
     /** Five numbers per parameter: id, lowest, highest, preset, 1 if it goes in steps. */
     external fun pluginRanges(handle: Long): DoubleArray
     external fun setPluginParam(handle: Long, index: Int, value: Double)
+    /** A second handle to the same plugin; free it with [freePlugin]. */
+    external fun sharePlugin(handle: Long): Long
+    /** Where the plugin's own page starts; empty if it has none. */
+    external fun pageUri(handle: Long): String
+    external fun pageResource(handle: Long, path: String, type: Array<String?>): ByteArray?
+    external fun pageReceive(handle: Long, message: ByteArray)
+    external fun pagePoll(handle: Long): Array<ByteArray>
+    external fun pageClose(handle: Long)
+    /** Index and value for each parameter the plugin changed itself. */
+    external fun pluginChanged(handle: Long): DoubleArray
     /** 0: the track has no plugin. */
     external fun setPlugin(track: Int, handle: Long)
     external fun freePlugin(handle: Long)

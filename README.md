@@ -7,7 +7,8 @@ delay, reverb and a limiter; a playing area with tone lattice, keyboard, fretboa
 sequencer and scale designer; recording with count-in and quantize; USB MIDI keyboards; WAV export; WebCLAP
 instruments from a `.wasm` file or a `.tar.gz` bundle, with plain knobs.
 
-Still missing from version 1: plugin screens of their own, the plugin catalog, AAP.
+A plugin that brings its own page (CLAP webview) shows it in the app; plugin timers are not supported yet.
+Still missing from version 1: the plugin catalog, AAP.
 
 ## Build
 

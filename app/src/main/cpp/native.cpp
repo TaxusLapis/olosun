@@ -71,6 +71,12 @@ std::shared_ptr<const Sample> sample(const std::string &id) {
 
 }  // namespace
 
+static jbyteArray bytes(JNIEnv *env, const std::vector<uint8_t> &data) {
+    jbyteArray array = env->NewByteArray(static_cast<jsize>(data.size()));
+    env->SetByteArrayRegion(array, 0, static_cast<jsize>(data.size()), reinterpret_cast<const jbyte *>(data.data()));
+    return array;
+}
+
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_io_github_taxuslapis_olosun_Engine_##name
 
 // Returns null on success, otherwise the reason.
@@ -187,6 +193,51 @@ JNI(jdoubleArray, pluginRanges)(JNIEnv *env, jobject, jlong handle) {
 }
 JNI(void, setPluginParam)(JNIEnv *, jobject, jlong handle, jint index, jdouble value) {
     if (handle) (*reinterpret_cast<Plugin *>(handle))->setParam(index, value);
+}
+// A second handle to the same plugin, so that its page stays valid while the track drops it.
+JNI(jlong, sharePlugin)(JNIEnv *, jobject, jlong handle) {
+    return reinterpret_cast<jlong>(new Plugin(*reinterpret_cast<Plugin *>(handle)));
+}
+JNI(jstring, pageUri)(JNIEnv *env, jobject, jlong handle) {
+    std::string uri = (*reinterpret_cast<Plugin *>(handle))->pageUri();
+    for (auto &c : uri)
+        if (static_cast<unsigned char>(c) >= 0x7f || static_cast<unsigned char>(c) <= 0x20) return env->NewStringUTF("");
+    return env->NewStringUTF(uri.c_str());
+}
+// null if the plugin has no such file; type[0] receives the media type
+JNI(jbyteArray, pageResource)(JNIEnv *env, jobject, jlong handle, jstring path, jobjectArray type) {
+    std::string mime;
+    std::vector<uint8_t> data;
+    if (!(*reinterpret_cast<Plugin *>(handle))->pageResource(text(env, path).c_str(), mime, data)) return nullptr;
+    for (auto &c : mime)
+        if (static_cast<unsigned char>(c) >= 0x7f || static_cast<unsigned char>(c) < 0x20) c = '?';
+    env->SetObjectArrayElement(type, 0, env->NewStringUTF(mime.c_str()));
+    return bytes(env, data);
+}
+JNI(void, pageReceive)(JNIEnv *env, jobject, jlong handle, jbyteArray message) {
+    std::vector<uint8_t> data(env->GetArrayLength(message));
+    env->GetByteArrayRegion(message, 0, static_cast<jsize>(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    (*reinterpret_cast<Plugin *>(handle))->pageReceive(data.data(), static_cast<uint32_t>(data.size()));
+}
+JNI(jobjectArray, pagePoll)(JNIEnv *env, jobject, jlong handle) {
+    const auto messages = (*reinterpret_cast<Plugin *>(handle))->pagePoll();
+    jobjectArray out = env->NewObjectArray(static_cast<jsize>(messages.size()), env->FindClass("[B"), nullptr);
+    for (size_t i = 0; i < messages.size(); ++i) {
+        jbyteArray message = bytes(env, messages[i]);
+        env->SetObjectArrayElement(out, static_cast<jsize>(i), message);
+        env->DeleteLocalRef(message);
+    }
+    return out;
+}
+JNI(void, pageClose)(JNIEnv *, jobject, jlong handle) { (*reinterpret_cast<Plugin *>(handle))->pageClose(); }
+// index and value for each parameter the plugin changed itself
+JNI(jdoubleArray, pluginChanged)(JNIEnv *env, jobject, jlong handle) {
+    std::vector<jdouble> out;
+    for (const auto &[index, value] : (*reinterpret_cast<Plugin *>(handle))->takeChanged())
+        out.insert(out.end(), {static_cast<double>(index), value});
+    jdoubleArray array = env->NewDoubleArray(static_cast<jsize>(out.size()));
+    env->SetDoubleArrayRegion(array, 0, static_cast<jsize>(out.size()), out.data());
+    return array;
 }
 JNI(void, setPlugin)(JNIEnv *, jobject, jint track, jlong handle) {
     if (audio) audio->engine.setPlugin(track, handle ? *reinterpret_cast<Plugin *>(handle) : nullptr);
