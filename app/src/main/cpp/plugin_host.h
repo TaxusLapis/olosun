@@ -12,12 +12,13 @@
 #include "note_event.h"
 
 
-// One instance of a CLAP instrument from a file. WebCLAP plugins arrive as an ordinary CLAP factory through
+// One instance of a plugin instrument; this one is CLAP from a file, AapHost builds on it. WebCLAP plugins arrive as an ordinary CLAP factory through
 // wclap-bridge. load() runs on any thread but the audio thread; a loaded host is then handed to the engine.
 class PluginHost {
 public:
     static constexpr uint32_t kMaxFrames = 1024;
     static constexpr uint32_t kMaxParams = 512;
+    static constexpr uint32_t kKnobsPerBlock = 32;  // the rest follow in the next block
 
     struct Param {
         clap_id id;
@@ -28,7 +29,7 @@ public:
 
     PluginHost() = default;
     PluginHost(const PluginHost &) = delete;
-    ~PluginHost();
+    virtual ~PluginHost();
     // path: a .wasm file, or a folder with module.wasm in it which the plugin may then read
     bool load(const char *path, const char *cacheDir, double sampleRate);
     const std::string &error() const { return error_; }
@@ -49,10 +50,19 @@ public:
     std::vector<std::pair<uint32_t, double>> takeChanged();
 
     // Audio thread. Fills left and right with frames <= kMaxFrames samples; false if nothing was produced.
-    bool process(const NoteEvent *events, uint32_t count, float *left, float *right, uint32_t frames);
+    virtual bool process(const NoteEvent *events, uint32_t count, float *left, float *right, uint32_t frames);
+
+protected:
+    bool fail(const char *message);
+    // Leaves out a parameter whose range is nonsense.
+    void addParam(clap_id id, const char *name, double min, double max, double preset, bool stepped);
+    void paramsComplete();
+
+    std::vector<Param> params_;
+    std::unique_ptr<std::atomic<double>[]> values_;
+    std::unique_ptr<std::atomic<bool>[]> changed_;
 
 private:
-    bool fail(const char *message);
     void readParams();
     static const void *hostExtension(const clap_host_t *host, const char *id);
     static bool pageSend(const clap_host_t *host, const void *data, uint32_t size);
@@ -65,9 +75,6 @@ private:
     clap_host_t host_{};
     uint32_t channels_ = 0;
     std::string error_;
-    std::vector<Param> params_;
-    std::unique_ptr<std::atomic<double>[]> values_;
-    std::unique_ptr<std::atomic<bool>[]> changed_;
     std::unique_ptr<std::atomic<bool>[]> turned_;  // by the plugin, not yet taken
 
     const clap_plugin_webview_t *page_ = nullptr;

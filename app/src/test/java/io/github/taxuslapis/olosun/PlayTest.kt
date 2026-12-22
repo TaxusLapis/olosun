@@ -135,6 +135,8 @@ class PlayTest {
         val ref = PluginRef("p", "0123456789abcdef0123456789abcdef01234567", mapOf(4000000000L to 0.5))
         val s = song.updateTrack(1) { it.copy(kind = Kind.PLUGIN, plugin = ref) }
         assertEquals(ref, songFromJson(s.toJson()).tracks[0].plugin)
+        val installed = s.updateTrack(1) { it.copy(plugin = ref.copy(id = "aap:juceaap:os-251")) }
+        assertEquals("aap:juceaap:os-251", songFromJson(installed.toJson()).tracks[0].plugin?.id)
         val bad = song.updateTrack(1) { it.copy(plugin = ref.copy(id = "../../x")) }
         assertNull(songFromJson(bad.toJson()).tracks[0].plugin)
     }

@@ -2,6 +2,7 @@ package io.github.taxuslapis.olosun
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -88,6 +89,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
 
     /** A plugin instance in memory: one per track. */
     private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>) {
+        val since = SystemClock.elapsedRealtime()
         val screen = Engine.pageUri(handle).isNotEmpty().also { Engine.pageClose(handle) }
         val applied = DoubleArray(params.size) { params[it].preset.toDouble() }
     }
@@ -153,6 +155,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
         }
         if (last != null && loaded != null) show(last, loaded) else create(app.getString(R.string.new_project_name))
         ownScales = scaleStore.all()
+        AapPlugins.gone = { ids -> app.mainExecutor.execute { appGone(ids) } }
         midi = MidiInput(app) { pitch, velocity ->
             if (velocity == 0) release(pitch)
             else {
@@ -339,16 +342,22 @@ class Daw(app: Application) : AndroidViewModel(app) {
         val ref = track.plugin?.takeIf { track.kind == Kind.PLUGIN } ?: return null
         instances[track.id]?.takeIf { it.id == ref.id }?.let { return it }
         if (!asked.add(track.id to ref.id)) return null
-        if (!pluginFiles.has(ref.id)) {
-            problem = R.string.plugin_failed
+        val installed = isAapId(ref.id)
+        val failed = if (installed) R.string.aap_failed else R.string.plugin_failed
+        if (!installed && !pluginFiles.has(ref.id)) {
+            problem = failed
             return null
         }
         val from = project
         val app = getApplication<Application>()
         loads++
         loader.execute {
-            val handle = Engine.loadPlugin(pluginFiles.folder(ref.id).path, app.cacheDir.path)
-            val error = if (handle == 0L) "no audio" else Engine.pluginError(handle)
+            var error = "no audio"
+            val handle = runCatching {
+                if (installed) AapPlugins.load(app, ref.id)
+                else Engine.loadPlugin(pluginFiles.folder(ref.id).path, app.cacheDir.path)
+            }.onFailure { error = it.toString() }.getOrDefault(0L)
+            if (handle != 0L) error = Engine.pluginError(handle)
             val params = if (error.isEmpty()) {
                 val names = Engine.pluginNames(handle)
                 val ranges = Engine.pluginRanges(handle)
@@ -362,7 +371,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
                 if (error.isNotEmpty()) {
                     Log.w("Olosun", "cannot load plugin ${ref.name}: $error")
                     if (handle != 0L) Engine.freePlugin(handle)
-                    if (project == from) problem = R.string.plugin_failed
+                    if (project == from) problem = failed
                 } else if (project != from) {
                     asked.remove(track.id to ref.id)
                     Engine.freePlugin(handle)
@@ -378,6 +387,21 @@ class Daw(app: Application) : AndroidViewModel(app) {
         return null
     }
 
+    /** The app of these plugins stopped. Loads them again, unless they had only just started: then they crash. */
+    private fun appGone(ids: Set<String>) {
+        val dead = instances.filterValues { it.id in ids }
+        if (dead.isEmpty()) return
+        dead.forEach { (track, plugin) ->
+            instances.remove(track)
+            if (SystemClock.elapsedRealtime() - plugin.since < 10_000) {
+                asked.add(track to plugin.id)
+                problem = R.string.aap_failed
+            }
+        }
+        sync()
+        dead.values.forEach { Engine.freePlugin(it.handle) }
+    }
+
     /** Takes a .wasm file or bundle in and puts it on a new track. */
     fun addPlugin(uri: Uri) = takePlugin {
         val name = fileName(uri).removeSuffix(".gz").removeSuffix(".tar").substringBeforeLast('.').take(60)
@@ -388,12 +412,20 @@ class Daw(app: Application) : AndroidViewModel(app) {
     var catalog by mutableStateOf<Result<List<CatalogEntry>>?>(null)
         private set
 
+    /** Instruments of other installed apps, with their makers. */
+    var installed by mutableStateOf<List<Pair<PluginRef, String>>>(emptyList())
+        private set
+
     fun loadCatalog() {
         catalog = null
         thread {
+            val app = getApplication<Application>()
+            val found = runCatching { AapPlugins.instruments(app) }
+                .onFailure { Log.w("Olosun", "cannot list installed plugins", it) }.getOrDefault(emptyList())
+            app.mainExecutor.execute { installed = found }
             val result = runCatching { parseCatalog(fetch(CATALOG_URL, MAX_CATALOG_BYTES).decodeToString()) }
             result.onFailure { Log.w("Olosun", "cannot read the catalog", it) }
-            getApplication<Application>().mainExecutor.execute { catalog = result }
+            app.mainExecutor.execute { catalog = result }
         }
     }
 
@@ -416,13 +448,15 @@ class Daw(app: Application) : AndroidViewModel(app) {
                 loads--
                 if (project != from || song.tracks.size >= MAX_TRACKS) return@execute
                 result.onFailure { Log.w("Olosun", "cannot take plugin", it); problem = R.string.plugin_failed }
-                result.onSuccess { ref ->
-                    edit { it.addTrack(ref.name, Kind.PLUGIN).let { s -> s.updateTrack(s.tracks.last().id) { t -> t.copy(plugin = ref) } } }
-                    trackId = song.tracks.last().id
-                    clipId = 0
-                }
+                result.onSuccess(::addPluginTrack)
             }
         }
+    }
+
+    fun addPluginTrack(ref: PluginRef) {
+        edit { it.addTrack(ref.name, Kind.PLUGIN).let { s -> s.updateTrack(s.tracks.last().id) { t -> t.copy(plugin = ref) } } }
+        trackId = song.tracks.last().id
+        clipId = 0
     }
 
     private fun hand(sample: Sample) {
@@ -776,6 +810,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         midi.close()
         releaseAll()
+        AapPlugins.gone = {}
         loader.shutdown()
         instances.values.forEach { Engine.freePlugin(it.handle) }
         disk.shutdown()

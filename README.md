@@ -9,7 +9,10 @@ instruments from a `.wasm` file or a `.tar.gz` bundle, with plain knobs.
 
 A plugin that brings its own page (CLAP webview) shows it in the app; plugin timers are not supported yet.
 Plugins tried on a tablet are listed in [catalog.json](catalog.json); the app reads that list from GitHub when the
-catalog is opened and only accepts the listed bytes. Still missing from version 1: AAP.
+catalog is opened and only accepts the listed bytes.
+
+Instruments of other installed apps (AAP, Audio Plugins For Android) are listed in the same place and get plain
+knobs. `scripts/aap-test.sh` plays one on the connected device.
 
 ## Build
 

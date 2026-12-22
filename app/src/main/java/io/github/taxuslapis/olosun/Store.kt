@@ -252,7 +252,7 @@ class ScaleStore(private val dir: File) {
 
 private fun pluginFromJson(json: JSONObject): PluginRef? {
     val id = json.getString("id")
-    if (!isPluginId(id)) return null
+    if (!isPluginId(id) && !isAapId(id)) return null
     val params = json.getJSONObject("params")
     return PluginRef(
         json.getString("name").take(60), id,

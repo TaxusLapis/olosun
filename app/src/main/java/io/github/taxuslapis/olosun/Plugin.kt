@@ -5,7 +5,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
-/** The WebCLAP plugin of a track: which file, and the knobs turned away from their presets (by parameter id). */
+/** The plugin of a track: which file or installed plugin ([isAapId]), and the knobs turned away from their presets (by parameter id). */
 data class PluginRef(val name: String, val id: String, val params: Map<Long, Double> = emptyMap())
 
 /** A knob of a loaded plugin. */

@@ -58,8 +58,9 @@ target_include_directories(plugin_host PRIVATE
 target_link_libraries(plugin_host PUBLIC ${wasmtime_SOURCE_DIR}/lib/libwasmtime.a log dl m)
 
 find_package(oboe REQUIRED CONFIG)
-add_library(olosun SHARED native.cpp)
-target_link_libraries(olosun PRIVATE plugin_host oboe::oboe)
+find_package(androidaudioplugin REQUIRED CONFIG)
+add_library(olosun SHARED native.cpp aap_host.cpp)
+target_link_libraries(olosun PRIVATE plugin_host oboe::oboe androidaudioplugin::androidaudioplugin)
 
 add_executable(engine_test EXCLUDE_FROM_ALL engine_test.cpp)
 target_link_libraries(engine_test PRIVATE plugin_host)

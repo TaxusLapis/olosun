@@ -21,6 +21,8 @@ object Engine {
 
     /** Slow; call off the interface thread. Returns a handle, or 0 without audio; [pluginError] says if it worked. */
     external fun loadPlugin(path: String, cacheDir: String): Long
+    /** The same for an installed plugin; [client] is a native client connected to its app. */
+    external fun loadAap(client: Long, id: String): Long
     external fun pluginError(handle: Long): String
     external fun pluginNames(handle: Long): Array<String>
     /** Five numbers per parameter: id, lowest, highest, preset, 1 if it goes in steps. */

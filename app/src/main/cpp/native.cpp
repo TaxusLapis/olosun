@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "aap_host.h"
 #include "engine.h"
 
 namespace {
@@ -162,6 +163,13 @@ JNI(jlong, loadPlugin)(JNIEnv *env, jobject, jstring path, jstring cacheDir) {
     if (!audio) return 0;
     auto host = std::make_shared<PluginHost>();
     host->load(text(env, path).c_str(), text(env, cacheDir).c_str(), audio->rate);
+    return reinterpret_cast<jlong>(new Plugin(std::move(host)));
+}
+// client: an aap::PluginClient that is connected to the plugin's app
+JNI(jlong, loadAap)(JNIEnv *env, jobject, jlong client, jstring id) {
+    if (!audio || !client) return 0;
+    auto host = std::make_shared<AapHost>();
+    host->load(reinterpret_cast<aap::PluginClient *>(client), text(env, id).c_str(), audio->rate);
     return reinterpret_cast<jlong>(new Plugin(std::move(host)));
 }
 // empty if the plugin loaded

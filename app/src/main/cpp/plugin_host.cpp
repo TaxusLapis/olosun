@@ -38,7 +38,6 @@ const clap_event_header_t *eventGet(const clap_input_events_t *list, uint32_t in
     return &e.header;
 }
 
-constexpr uint32_t kKnobsPerBlock = 32;  // the rest follow in the next block
 constexpr size_t kMaxResource = 32 << 20;
 constexpr uint32_t kMaxMessage = 1 << 20;
 constexpr size_t kMaxQueued = 512;
@@ -123,15 +122,19 @@ void PluginHost::readParams() {
         clap_param_info_t info{};
         if (!ext->get_info(plugin_, i, &info)) continue;
         if (info.flags & (CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY)) continue;
-        // the file is not trusted: the name may be unterminated, the range nonsense
-        info.name[CLAP_NAME_SIZE - 1] = 0;
-        if (!std::isfinite(info.min_value) || !std::isfinite(info.max_value) || !(info.min_value < info.max_value)) continue;
-        double preset = info.default_value;
-        if (!std::isfinite(preset)) preset = info.min_value;
-        params_.push_back({info.id, info.name, info.min_value, info.max_value,
-                           std::clamp(preset, info.min_value, info.max_value),
-                           (info.flags & CLAP_PARAM_IS_STEPPED) != 0});
+        info.name[CLAP_NAME_SIZE - 1] = 0;  // the file is not trusted
+        addParam(info.id, info.name, info.min_value, info.max_value, info.default_value,
+                 (info.flags & CLAP_PARAM_IS_STEPPED) != 0);
     }
+    paramsComplete();
+}
+
+void PluginHost::addParam(clap_id id, const char *name, double min, double max, double preset, bool stepped) {
+    if (params_.size() >= kMaxParams || !std::isfinite(min) || !std::isfinite(max) || !(min < max)) return;
+    params_.push_back({id, name, min, max, std::clamp(std::isfinite(preset) ? preset : min, min, max), stepped});
+}
+
+void PluginHost::paramsComplete() {
     values_ = std::make_unique<std::atomic<double>[]>(params_.size());
     changed_ = std::make_unique<std::atomic<bool>[]>(params_.size());
     turned_ = std::make_unique<std::atomic<bool>[]>(params_.size());
