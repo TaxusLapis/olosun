@@ -11,8 +11,8 @@ A plugin that brings its own page (CLAP webview) shows it in the app; plugin tim
 Plugins tried on a tablet are listed in [catalog.json](catalog.json); the app reads that list from GitHub when the
 catalog is opened and only accepts the listed bytes.
 
-Instruments of other installed apps (AAP, Audio Plugins For Android) are listed in the same place and get plain
-knobs. `scripts/aap-test.sh` plays one on the connected device.
+Instruments of other installed apps (AAP, Audio Plugins For Android) are listed in the same place, with their
+own view or plain knobs. `scripts/aap-test.sh` plays one on the connected device.
 
 ## Build
 

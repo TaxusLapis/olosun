@@ -49,7 +49,9 @@ fun PluginPage(daw: Daw, track: Track, modifier: Modifier = Modifier) {
                 Text(stringResource(if (knobs) R.string.plugin_screen else R.string.plugin_knobs))
             }
         }
-        if (screen && !knobs) PluginScreen(daw, track, params, Modifier.fillMaxSize())
+        val view = daw.pluginView(track)
+        if (view != null && !knobs) PluginView(daw, track, view, Modifier.fillMaxSize())
+        else if (screen && !knobs) PluginScreen(daw, track, params, Modifier.fillMaxSize())
         else LazyVerticalGrid(
             GridCells.Adaptive(128.dp), Modifier.fillMaxSize().padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),

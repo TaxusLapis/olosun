@@ -88,9 +88,9 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private val midi: MidiInput
 
     /** A plugin instance in memory: one per track. */
-    private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>) {
+    private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>, val view: AapView?) {
         val since = SystemClock.elapsedRealtime()
-        val screen = Engine.pageUri(handle).isNotEmpty().also { Engine.pageClose(handle) }
+        val page = Engine.pageUri(handle).isNotEmpty().also { Engine.pageClose(handle) }
         val applied = DoubleArray(params.size) { params[it].preset.toDouble() }
     }
     private val pluginFiles = PluginFiles(File(app.filesDir, "plugins"))
@@ -106,7 +106,10 @@ class Daw(app: Application) : AndroidViewModel(app) {
 
     /** Whether the track's plugin brings a screen of its own. */
     fun hasScreen(track: Track): Boolean =
-        instances[track.id]?.takeIf { it.id == track.plugin?.id }?.screen == true
+        instances[track.id]?.takeIf { it.id == track.plugin?.id }?.let { it.page || it.view != null } == true
+
+    /** The view an installed plugin brings, null for a page or none. */
+    fun pluginView(track: Track): AapView? = instances[track.id]?.takeIf { it.id == track.plugin?.id }?.view
 
     /** A second handle on the track's plugin for its page, 0 while there is none. The caller frees it. */
     fun sharePlugin(track: Track): Long =
@@ -366,6 +369,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
                     PluginParam(r[0].toLong(), name, r[1], r[2], r[3], r[4] != 0.0)
                 }
             } else emptyList()
+            val view = if (installed && error.isEmpty()) AapPlugins.view(app, ref.id, handle) else null
             app.mainExecutor.execute {
                 loads--
                 if (error.isNotEmpty()) {
@@ -378,7 +382,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
                 } else {
                     asked.remove(track.id to ref.id)
                     Log.i("Olosun", "plugin ready: ${ref.name}, ${params.size} knobs")
-                    instances.put(track.id, Loaded(ref.id, handle, params))?.let { Engine.freePlugin(it.handle) }
+                    instances.put(track.id, Loaded(ref.id, handle, params, view))?.let { Engine.freePlugin(it.handle) }
                     sentTracks.fill(null)
                     sync()
                 }

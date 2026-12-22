@@ -57,10 +57,13 @@ protected:
     // Leaves out a parameter whose range is nonsense.
     void addParam(clap_id id, const char *name, double min, double max, double preset, bool stepped);
     void paramsComplete();
+    // Audio thread: the plugin says a parameter has this value now.
+    void pluginTurned(clap_id id, double value);
 
     std::vector<Param> params_;
     std::unique_ptr<std::atomic<double>[]> values_;
     std::unique_ptr<std::atomic<bool>[]> changed_;
+    std::unique_ptr<std::atomic<bool>[]> turned_;  // by the plugin, not yet taken
 
 private:
     void readParams();
@@ -75,7 +78,6 @@ private:
     clap_host_t host_{};
     uint32_t channels_ = 0;
     std::string error_;
-    std::unique_ptr<std::atomic<bool>[]> turned_;  // by the plugin, not yet taken
 
     const clap_plugin_webview_t *page_ = nullptr;
     std::mutex main_;    // CLAP's main-thread calls, one at a time

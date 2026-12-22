@@ -11,6 +11,9 @@ private const val AAP_PREFIX = "aap:"
 /** A [PluginRef.id] that names an installed plugin instead of a file. */
 fun isAapId(id: String) = id.startsWith(AAP_PREFIX) && id.length in AAP_PREFIX.length + 1..1024
 
+/** Where an installed plugin's own view comes from. */
+class AapView(val app: String, val plugin: String, val instance: Int)
+
 /** Instruments that other installed apps offer (AAP, Audio Plugins For Android). */
 object AapPlugins {
     private class Client(context: Context) : AudioPluginClientBase(context) {
@@ -28,6 +31,11 @@ object AapPlugins {
     fun instruments(context: Context): List<Pair<PluginRef, String>> = installed(context)
         .map { PluginRef(it.displayName.take(60), AAP_PREFIX + it.pluginId) to it.developer.orEmpty().take(60) }
         .sortedBy { it.first.name.lowercase() }
+
+    /** The view of a loaded plugin, null if it brings none. */
+    fun view(context: Context, id: String, handle: Long): AapView? = installed(context)
+        .firstOrNull { AAP_PREFIX + it.pluginId == id && it.uiViewFactory != null }
+        ?.let { AapView(it.packageName, it.pluginId!!, Engine.aapInstance(handle)) }
 
     /** Starts the plugin's app if need be; slow. A handle as from [Engine.loadPlugin]. */
     @Synchronized fun load(context: Context, id: String): Long {

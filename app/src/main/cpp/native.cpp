@@ -172,6 +172,11 @@ JNI(jlong, loadAap)(JNIEnv *env, jobject, jlong client, jstring id) {
     host->load(reinterpret_cast<aap::PluginClient *>(client), text(env, id).c_str(), audio->rate);
     return reinterpret_cast<jlong>(new Plugin(std::move(host)));
 }
+// -1 unless it is an installed plugin
+JNI(jint, aapInstance)(JNIEnv *, jobject, jlong handle) {
+    const auto *host = dynamic_cast<const AapHost *>(reinterpret_cast<Plugin *>(handle)->get());
+    return host ? host->instanceId() : -1;
+}
 // empty if the plugin loaded
 JNI(jstring, pluginError)(JNIEnv *env, jobject, jlong handle) {
     return env->NewStringUTF((*reinterpret_cast<Plugin *>(handle))->error().c_str());

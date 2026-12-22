@@ -23,6 +23,8 @@ object Engine {
     external fun loadPlugin(path: String, cacheDir: String): Long
     /** The same for an installed plugin; [client] is a native client connected to its app. */
     external fun loadAap(client: Long, id: String): Long
+    /** The number the plugin's app knows it by, -1 for a plugin from a file. */
+    external fun aapInstance(handle: Long): Int
     external fun pluginError(handle: Long): String
     external fun pluginNames(handle: Long): Array<String>
     /** Five numbers per parameter: id, lowest, highest, preset, 1 if it goes in steps. */

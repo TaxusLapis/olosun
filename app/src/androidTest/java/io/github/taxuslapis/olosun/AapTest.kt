@@ -9,11 +9,18 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import org.androidaudioplugin.hosting.AudioPluginSurfaceControlClient
 import kotlin.math.sqrt
 
 /** Needs an AAP instrument (OS-251) on the device. Run with scripts/aap-test.sh: Gradle's own task deletes the songs. */
 class AapTest {
     private fun level(samples: FloatArray) = sqrt(samples.sumOf { (it * it).toDouble() } / samples.size)
+
+    private fun stopItsApp() = InstrumentationRegistry.getInstrumentation().uiAutomation
+        .executeShellCommand("am force-stop org.androidaudioplugin.ports.juce.os251").use { fd ->
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).readBytes() // until it is done
+        }
 
     @Test fun playsAnInstalledInstrument() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -22,11 +29,19 @@ class AapTest {
         val found = AapPlugins.instruments(context)
         Log.i("AapTest", "found: $found")
         assumeTrue(found.isNotEmpty())
+        stopItsApp() // freshly started it counts its instances from 0, before and after it dies below
         assertNull(Engine.start())
         val handle = AapPlugins.load(context, found.first().first.id)
         assertTrue(handle != 0L)
         assertEquals("", Engine.pluginError(handle))
         assertEquals("", Engine.pageUri(handle))
+        val view = AapPlugins.view(context, found.first().first.id, handle)!!
+        assertTrue("the instance has a number", view.instance >= 0)
+        val size = runBlocking {
+            AudioPluginSurfaceControlClient(context).getPreferredSizeNoHandler(view.app, view.plugin, view.instance)
+        }
+        Log.i("AapTest", "view ${size.toList()}")
+        assertTrue("its view has a size", size.all { it > 0 })
         val names = Engine.pluginNames(handle)
         val ranges = Engine.pluginRanges(handle)
         names.forEachIndexed { i, n -> Log.i("AapTest", "$n ${ranges.slice(5 * i until 5 * i + 5)}") }
@@ -57,12 +72,13 @@ class AapTest {
         second()
         assertTrue("volume at its lowest is quieter", level(second()) < loud / 4)
         Engine.setPluginParam(handle, volume, ranges[5 * volume + 3])
+        Engine.setPluginParam(handle, 13, 0.123)
         second()
         assertTrue("and back", level(second()) > loud / 4)
+        assertEquals("what the host sets is no turn by the plugin", emptyList<Double>(), Engine.pluginChanged(handle).toList())
 
         // the plugin's app dies: silence, no crash, and it can be loaded again
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("am force-stop org.androidaudioplugin.ports.juce.os251").close()
+        stopItsApp()
         assertTrue("the app is told", found.first().first.id in gone.poll(5, TimeUnit.SECONDS).orEmpty())
         second()
         assertTrue("silent once its app is gone", level(second()) < 0.001)

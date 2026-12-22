@@ -214,18 +214,21 @@ bool PluginHost::takeEvent(const clap_output_events_t *list, const clap_event_he
     if (header->space_id != CLAP_CORE_EVENT_SPACE_ID || header->type != CLAP_EVENT_PARAM_VALUE ||
         header->size < sizeof(clap_event_param_value_t))
         return true;
-    auto *self = static_cast<PluginHost *>(list->ctx);
     const auto *event = reinterpret_cast<const clap_event_param_value_t *>(header);
-    for (size_t i = 0; i < self->params_.size(); ++i) {
-        const Param &p = self->params_[i];
-        if (p.id != event->param_id) continue;
-        if (std::isfinite(event->value)) {
-            self->values_[i] = std::clamp(event->value, p.min, p.max);
-            self->turned_[i] = true;
-        }
-        break;
-    }
+    static_cast<PluginHost *>(list->ctx)->pluginTurned(event->param_id, event->value);
     return true;
+}
+
+void PluginHost::pluginTurned(clap_id id, double value) {
+    for (size_t i = 0; i < params_.size(); ++i) {
+        const Param &p = params_[i];
+        if (p.id != id) continue;
+        // some plugins repeat what they were just sent, a little rounded; that is no turn
+        if (!std::isfinite(value) || std::abs(value - values_[i]) <= (p.max - p.min) * 1e-6) return;
+        values_[i] = std::clamp(value, p.min, p.max);
+        turned_[i] = true;
+        return;
+    }
 }
 
 void PluginHost::setParam(uint32_t index, double value) {
