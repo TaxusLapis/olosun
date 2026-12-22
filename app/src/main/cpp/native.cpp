@@ -324,6 +324,7 @@ JNI(jint, beginRender)(JNIEnv *, jobject) {
     if (!audio || !audio->stream) return 0;
     audio->offline = true;
     audio->stream->stop();  // returns once no callback runs any more
+    AapHost::patient = true;
     audio->engine.stop();
     audio->engine.setMetronome(false);
     audio->engine.setCountIn(false);
@@ -342,6 +343,7 @@ JNI(void, endRender)(JNIEnv *, jobject) {
     if (!audio || !audio->stream) return;
     audio->engine.stop();
     audio->engine.prepare(audio->rate);
+    AapHost::patient = false;
     audio->offline = false;
     audio->stream->requestStart();
 }

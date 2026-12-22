@@ -9,7 +9,7 @@ $adb install -r app/build/outputs/apk/debug/app-debug.apk
 $adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 $adb logcat -c -b main
 out=$($adb shell am instrument -w io.github.taxuslapis.olosun.test/androidx.test.runner.AndroidJUnitRunner)
-$adb logcat -d -s AapTest:I AAP:W AndroidRuntime:E
+$adb logcat -d -s AapTest:I Olosun:I AAP:W AndroidRuntime:E
 $adb uninstall io.github.taxuslapis.olosun.test >/dev/null  # the test app only
 echo "$out"
 grep -q "^OK" <<<"$out"

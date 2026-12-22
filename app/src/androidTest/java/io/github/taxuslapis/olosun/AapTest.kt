@@ -17,10 +17,16 @@ import kotlin.math.sqrt
 class AapTest {
     private fun level(samples: FloatArray) = sqrt(samples.sumOf { (it * it).toDouble() } / samples.size)
 
-    private fun stopItsApp() = InstrumentationRegistry.getInstrumentation().uiAutomation
-        .executeShellCommand("am force-stop org.androidaudioplugin.ports.juce.os251").use { fd ->
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).readBytes() // until it is done
+    private val itsApp = "org.androidaudioplugin.ports.juce.os251"
+
+    private fun shell(command: String) = InstrumentationRegistry.getInstrumentation().uiAutomation
+        .executeShellCommand(command).use { fd ->
+            String(android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).readBytes()).trim() // until it is done
         }
+    private fun stopItsApp() = shell("am force-stop $itsApp")
+
+    /** STOP makes it hang, CONT lets it go on. */
+    private fun signal(name: String) = shell("run-as $itsApp kill -$name ${shell("pidof $itsApp")}")
 
     @Test fun playsAnInstalledInstrument() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -77,6 +83,41 @@ class AapTest {
         assertTrue("and back", level(second()) > loud / 4)
         assertEquals("what the host sets is no turn by the plugin", emptyList<Double>(), Engine.pluginChanged(handle).toList())
 
+        // the plugin's app hangs: only its track goes silent, and a key let go meanwhile does not sound on afterwards
+        signal("STOP")
+        Engine.render(block) // a file being rendered waits for it once
+        val from = System.nanoTime()
+        assertTrue("silent while its app hangs", level(second()) < 0.001)
+        assertTrue("and nothing waits for it", System.nanoTime() - from < 500_000_000)
+        Engine.live(0, 60, 0f)
+        Engine.render(block)
+        signal("CONT")
+        Thread.sleep(200)
+        repeat(3) { second() }
+        assertTrue("the key is up", level(second()) < 0.001)
+        Engine.live(0, 60, 1f)
+        assertTrue("it plays on", level(second()) > 0.01)
+        Engine.live(0, 60, 0f)
+
+        // the same with the sound card running
+        Engine.setGain(0, 0f, 0f)
+        Engine.endRender()
+        fun ticks(): Int = Engine.position().let { Thread.sleep(2000); Engine.position() - it }
+        Engine.play(0)
+        Thread.sleep(300)
+        val usual = ticks()
+        signal("STOP")
+        val hung = ticks()
+        Log.i("AapTest", "ticks in 2 s: $usual, with its app hanging $hung")
+        assertTrue("the song runs", usual > 0)
+        assertEquals("and goes on", usual.toDouble(), hung.toDouble(), usual * 0.05)
+        Engine.setPlugin(0, 0)
+        Thread.sleep(100)
+        Engine.setPlugin(0, handle)
+        signal("CONT")
+        Engine.beginRender()
+        Engine.setGain(0, 1f, 1f)
+
         // the plugin's app dies: silence, no crash, and it can be loaded again
         stopItsApp()
         assertTrue("the app is told", found.first().first.id in gone.poll(5, TimeUnit.SECONDS).orEmpty())
@@ -89,9 +130,15 @@ class AapTest {
         Engine.freePlugin(handle)
         Engine.live(0, 64, 1f)
         assertTrue("sounds again", level(second()) > 0.01)
+        signal("STOP")
+        val let = System.nanoTime()
         Engine.setPlugin(0, 0)
         Engine.render(block)
         Engine.endRender()
         Engine.freePlugin(again)
+        Engine.setPlugin(0, 0) // the engine keeps the last one until the next change
+        assertTrue("letting go of one that hangs does not wait", System.nanoTime() - let < 500_000_000)
+        signal("CONT")
+        Thread.sleep(500) // it says how many blocks were late
     }
 }
