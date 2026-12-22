@@ -19,10 +19,13 @@ object Engine {
     external fun setFx(track: Int, values: FloatArray)
     external fun setCeiling(decibels: Float)
 
-    /** Slow; call off the interface thread. Returns a handle, or 0 without audio; [pluginError] says if it worked. */
-    external fun loadPlugin(path: String, cacheDir: String): Long
+    /** Slow; call off the interface thread. Returns a handle, or 0 without audio; [pluginError] says if it worked.
+     * [state] is an earlier [pluginState]; the knobs then stand where they stood in it. */
+    external fun loadPlugin(path: String, cacheDir: String, state: ByteArray? = null): Long
     /** The same for an installed plugin; [client] is a native client connected to its app. */
-    external fun loadAap(client: Long, id: String): Long
+    external fun loadAap(client: Long, id: String, state: ByteArray? = null): Long
+    /** All the plugin remembers, null if it gives none. Slow; off the interface thread. */
+    external fun pluginState(handle: Long): ByteArray?
     /** The number the plugin's app knows it by, -1 for a plugin from a file. */
     external fun aapInstance(handle: Long): Int
     external fun pluginError(handle: Long): String

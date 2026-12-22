@@ -21,6 +21,8 @@ namespace {
 // the client's list of instances has no lock, and plugins load and go on different threads
 std::mutex instances;
 
+constexpr size_t kMaxState = STATE_SHARED_MEMORY_SIZE - sizeof(int32_t);
+
 constexpr uint32_t kTicksPerSecond = 31250;  // of a MIDI 2.0 jitter reduction timestamp
 
 // Writes MIDI 2.0 packets behind the header of a port; a packet that does not fit is dropped whole.
@@ -92,7 +94,7 @@ bool AapHost::answered() {
     return result == 0;
 }
 
-bool AapHost::load(aap::PluginClient *client, const char *id, int sampleRate) {
+bool AapHost::load(aap::PluginClient *client, const char *id, int sampleRate, const std::vector<uint8_t> &state) {
     client_ = client;
     rate_ = sampleRate;
     {
@@ -136,9 +138,25 @@ bool AapHost::load(aap::PluginClient *client, const char *id, int sampleRate) {
                      p->getDefaultValue(), p->getEnumCount() > 0);
     paramsComplete();
 
+    bool restored = false;
+    if (!state.empty() && state.size() < kMaxState)
+        restored = instance_->getStandardExtensions()
+                       .setState(const_cast<uint8_t *>(state.data()), static_cast<int32_t>(state.size())).isOk();
+
     instance_->activate();
     if (instance_->getInstanceState() != aap::PLUGIN_INSTANTIATION_STATE_ACTIVE)
         return fail("the plugin did not activate");
+    if (restored) settle();
+    return true;
+}
+
+bool AapHost::saveState(std::vector<uint8_t> &state) {
+    if (!instance_) return false;
+    const auto result = instance_->getStandardExtensions().getState();
+    // the library cuts off what does not fit; half a state is worse than none
+    if (!result.isOk() || result.value.data_size == 0 || result.value.data_size >= kMaxState) return false;
+    const auto *data = static_cast<const uint8_t *>(result.value.data);
+    state.assign(data, data + result.value.data_size);
     return true;
 }
 

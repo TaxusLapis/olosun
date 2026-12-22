@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         daw.stop()
         daw.releaseAll()
+        daw.keepStates()
         if (daw.engineError == "") Engine.setActive(false)
     }
 }

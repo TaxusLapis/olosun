@@ -15,7 +15,8 @@ class AapHost : public PluginHost {
 public:
     ~AapHost() override;
     // The client must be connected to the plugin's app already, and outlive this.
-    bool load(aap::PluginClient *client, const char *id, int sampleRate);
+    bool load(aap::PluginClient *client, const char *id, int sampleRate, const std::vector<uint8_t> &state = {});
+    bool saveState(std::vector<uint8_t> &state) override;
     bool process(const NoteEvent *events, uint32_t count, float *left, float *right, uint32_t frames) override;
     // The number the plugin's app knows this instance by.
     int instanceId() const;

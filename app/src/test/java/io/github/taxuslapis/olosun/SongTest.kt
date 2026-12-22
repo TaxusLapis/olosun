@@ -106,6 +106,24 @@ class SongTest {
         assertEquals(emptyList<String>(), store.names())
     }
 
+    @Test fun aPluginStateBelongsToItsProjectTrackAndPlugin() {
+        val store = ProjectStore(folder.root)
+        store.save("a", song)
+        val state = byteArrayOf(0, 10, -1, 10)
+        store.saveState("a", 4, "aap:x", byteArrayOf(1))
+        store.saveState("a", 4, "aap:x", state)
+        assertEquals(state.toList(), store.loadState("a", 4, "aap:x")?.toList())
+        assertNull(store.loadState("a", 4, "aap:xy"))
+        assertNull(store.loadState("a", 5, "aap:x"))
+        assertNull(store.loadState("b", 4, "aap:x"))
+        assertEquals(listOf("a"), store.names())
+        store.dropState("a", 4)
+        assertNull(store.loadState("a", 4, "aap:x"))
+        store.saveState("a", 4, "aap:x", state)
+        store.delete("a")
+        assertNull(store.loadState("a", 4, "aap:x"))
+    }
+
     @Test fun brokenFileIsReportedAndBadNamesStayInTheFolder() {
         val store = ProjectStore(folder.root)
         folder.newFile("kaputt.json").writeText("{")

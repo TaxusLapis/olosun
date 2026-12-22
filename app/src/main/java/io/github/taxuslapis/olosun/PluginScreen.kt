@@ -92,6 +92,7 @@ fun PluginView(daw: Daw, track: Track, view: AapView, modifier: Modifier = Modif
     DisposableEffect(view) {
         onDispose {
             daw.keepTurned()
+            daw.keepStates()
             client.close()
             plugin.close()
         }
@@ -152,6 +153,7 @@ fun PluginScreen(daw: Daw, track: Track, loaded: Any, modifier: Modifier = Modif
     DisposableEffect(plugin) {
         onDispose {
             daw.keepTurned()
+            daw.keepStates()
             plugin.close()
         }
     }

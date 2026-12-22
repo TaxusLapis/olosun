@@ -78,6 +78,29 @@ static void checkPage(PluginHost &host, Engine &engine) {
     host.pageClose();
 }
 
+// What a plugin remembers goes into a new one, which does not report it as turned by hand.
+static void checkState(char **argv) {
+    PluginHost one;
+    if (!one.load(argv[1], argv[2], kRate)) return;
+    float left[256], right[256];
+    const auto &param = one.params()[0];
+    const double there = param.preset == param.min ? param.max : param.min;
+    std::vector<uint8_t> before, state, again;
+    if (!one.saveState(before)) {
+        printf("the plugin has no state\n");
+        return;
+    }
+    one.setParam(0, there);
+    one.process(nullptr, 0, left, right, 256);
+    CHECK(one.saveState(state) && state != before, state.size());
+    PluginHost two;
+    CHECK(two.load(argv[1], argv[2], kRate, state), 0);
+    CHECK(two.saveState(again) && again == state, again.size());
+    CHECK(two.takeChanged().empty(), 0);
+    PluginHost three;  // a broken one does no harm
+    CHECK(three.load(argv[1], argv[2], kRate, {1}), 0);
+}
+
 // plugin == false: the built-in synth
 static void run(char **argv, bool plugin) {
     Engine engine;
@@ -281,6 +304,7 @@ int main(int argc, char **argv) {
     if (argc != 3) return 2;
     run(argv, true);
     run(argv, false);
+    checkState(argv);
     wclap_global_deinit();  // otherwise the bridge's timer thread aborts the process on exit
     if (!failures) printf("PASS\n");
     return failures ? 1 : 0;

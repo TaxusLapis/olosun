@@ -83,6 +83,35 @@ class AapTest {
         assertTrue("and back", level(second()) > loud / 4)
         assertEquals("what the host sets is no turn by the plugin", emptyList<Double>(), Engine.pluginChanged(handle).toList())
 
+        // what it remembers goes into a new instance, also while nothing plays
+        fun state(of: Long): ByteArray {
+            val from = System.nanoTime()
+            val state = Engine.pluginState(of)
+            Log.i("AapTest", "state of ${state?.size} bytes in ${(System.nanoTime() - from) / 1_000_000} ms")
+            return state!!
+        }
+        state(handle)
+        Engine.setPluginParam(handle, volume, ranges[5 * volume + 1])
+        second()
+        val quiet = state(handle)
+        assertEquals("twice without a block between", quiet.toList(), state(handle).toList())
+        val copy = AapPlugins.load(context, found.first().first.id, quiet)
+        assertEquals("", Engine.pluginError(copy))
+        assertEquals("a restored value is no turn", emptyList<Double>(), Engine.pluginChanged(copy).toList())
+        Engine.setPlugin(1, copy)
+        Engine.setGain(1, 1f, 1f)
+        Engine.render(block)
+        Engine.live(1, 60, 1f)
+        assertTrue("its volume came along", level(second()) < loud / 4)
+        Engine.setPluginParam(copy, volume, ranges[5 * volume + 3])
+        second()
+        assertTrue("and can be turned", level(second()) > loud / 4)
+        Engine.setPlugin(1, 0)
+        Engine.render(block)
+        Engine.freePlugin(copy)
+        Engine.setPluginParam(handle, volume, ranges[5 * volume + 3])
+        second()
+
         // the plugin's app hangs: only its track goes silent, and a key let go meanwhile does not sound on afterwards
         signal("STOP")
         Engine.render(block) // a file being rendered waits for it once

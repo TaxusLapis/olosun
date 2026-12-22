@@ -78,6 +78,12 @@ static jbyteArray bytes(JNIEnv *env, const std::vector<uint8_t> &data) {
     return array;
 }
 
+static std::vector<uint8_t> bytes(JNIEnv *env, jbyteArray array) {
+    std::vector<uint8_t> data(array ? env->GetArrayLength(array) : 0);
+    if (array) env->GetByteArrayRegion(array, 0, static_cast<jsize>(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    return data;
+}
+
 #define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_io_github_taxuslapis_olosun_Engine_##name
 
 // Returns null on success, otherwise the reason.
@@ -159,17 +165,17 @@ JNI(void, setFx)(JNIEnv *env, jobject, jint track, jfloatArray values) {
 // Plugins are loaded on a background thread and handed over by their handle; 0 is no plugin.
 // The handle owns one reference; the engine takes its own.
 using Plugin = std::shared_ptr<PluginHost>;
-JNI(jlong, loadPlugin)(JNIEnv *env, jobject, jstring path, jstring cacheDir) {
+JNI(jlong, loadPlugin)(JNIEnv *env, jobject, jstring path, jstring cacheDir, jbyteArray state) {
     if (!audio) return 0;
     auto host = std::make_shared<PluginHost>();
-    host->load(text(env, path).c_str(), text(env, cacheDir).c_str(), audio->rate);
+    host->load(text(env, path).c_str(), text(env, cacheDir).c_str(), audio->rate, bytes(env, state));
     return reinterpret_cast<jlong>(new Plugin(std::move(host)));
 }
 // client: an aap::PluginClient that is connected to the plugin's app
-JNI(jlong, loadAap)(JNIEnv *env, jobject, jlong client, jstring id) {
+JNI(jlong, loadAap)(JNIEnv *env, jobject, jlong client, jstring id, jbyteArray state) {
     if (!audio || !client) return 0;
     auto host = std::make_shared<AapHost>();
-    host->load(reinterpret_cast<aap::PluginClient *>(client), text(env, id).c_str(), audio->rate);
+    host->load(reinterpret_cast<aap::PluginClient *>(client), text(env, id).c_str(), audio->rate, bytes(env, state));
     return reinterpret_cast<jlong>(new Plugin(std::move(host)));
 }
 // -1 unless it is an installed plugin
@@ -207,6 +213,11 @@ JNI(jdoubleArray, pluginRanges)(JNIEnv *env, jobject, jlong handle) {
 JNI(void, setPluginParam)(JNIEnv *, jobject, jlong handle, jint index, jdouble value) {
     if (handle) (*reinterpret_cast<Plugin *>(handle))->setParam(index, value);
 }
+// null if the plugin has none to give
+JNI(jbyteArray, pluginState)(JNIEnv *env, jobject, jlong handle) {
+    std::vector<uint8_t> state;
+    return (*reinterpret_cast<Plugin *>(handle))->saveState(state) ? bytes(env, state) : nullptr;
+}
 // A second handle to the same plugin, so that its page stays valid while the track drops it.
 JNI(jlong, sharePlugin)(JNIEnv *, jobject, jlong handle) {
     return reinterpret_cast<jlong>(new Plugin(*reinterpret_cast<Plugin *>(handle)));
@@ -228,8 +239,7 @@ JNI(jbyteArray, pageResource)(JNIEnv *env, jobject, jlong handle, jstring path, 
     return bytes(env, data);
 }
 JNI(void, pageReceive)(JNIEnv *env, jobject, jlong handle, jbyteArray message) {
-    std::vector<uint8_t> data(env->GetArrayLength(message));
-    env->GetByteArrayRegion(message, 0, static_cast<jsize>(data.size()), reinterpret_cast<jbyte *>(data.data()));
+    const auto data = bytes(env, message);
     (*reinterpret_cast<Plugin *>(handle))->pageReceive(data.data(), static_cast<uint32_t>(data.size()));
 }
 JNI(jobjectArray, pagePoll)(JNIEnv *env, jobject, jlong handle) {

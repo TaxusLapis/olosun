@@ -31,7 +31,10 @@ public:
     PluginHost(const PluginHost &) = delete;
     virtual ~PluginHost();
     // path: a .wasm file, or a folder with module.wasm in it which the plugin may then read
-    bool load(const char *path, const char *cacheDir, double sampleRate);
+    // state: from saveState(), empty for a fresh plugin
+    bool load(const char *path, const char *cacheDir, double sampleRate, const std::vector<uint8_t> &state = {});
+    // Everything the plugin remembers, not just its parameters. Slow; any thread but the audio thread. False if it cannot.
+    virtual bool saveState(std::vector<uint8_t> &state);
     const std::string &error() const { return error_; }
     const std::vector<Param> &params() const { return params_; }
 
@@ -57,6 +60,9 @@ protected:
     // Leaves out a parameter whose range is nonsense.
     void addParam(clap_id id, const char *name, double min, double max, double preset, bool stepped);
     void paramsComplete();
+    // After a state was loaded, before the engine has the plugin: lets it report the values it now has, so that they
+    // do not pass for turns made by hand later.
+    void settle();
     // Audio thread: the plugin says a parameter has this value now.
     void pluginTurned(clap_id id, double value);
 
@@ -80,6 +86,7 @@ private:
     std::string error_;
 
     const clap_plugin_webview_t *page_ = nullptr;
+    const clap_plugin_state_t *state_ = nullptr;
     std::mutex main_;    // CLAP's main-thread calls, one at a time
     std::mutex outbox_;  // taken inside main_, never the other way round
     std::vector<std::vector<uint8_t>> toPage_;

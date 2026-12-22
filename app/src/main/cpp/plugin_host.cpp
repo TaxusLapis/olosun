@@ -50,6 +50,19 @@ int64_t collect(const clap_ostream_t *stream, const void *buffer, uint64_t size)
     return static_cast<int64_t>(size);
 }
 
+struct Reader {
+    const std::vector<uint8_t> &data;
+    size_t at = 0;
+};
+
+int64_t supply(const clap_istream_t *stream, void *buffer, uint64_t size) {
+    auto *reader = static_cast<Reader *>(stream->ctx);
+    const size_t n = std::min<uint64_t>(size, reader->data.size() - reader->at);
+    std::copy_n(reader->data.data() + reader->at, n, static_cast<uint8_t *>(buffer));
+    reader->at += n;
+    return static_cast<int64_t>(n);
+}
+
 }  // namespace
 
 PluginHost::~PluginHost() {
@@ -66,7 +79,7 @@ bool PluginHost::fail(const char *message) {
     return false;
 }
 
-bool PluginHost::load(const char *path, const char *cacheDir, double sampleRate) {
+bool PluginHost::load(const char *path, const char *cacheDir, double sampleRate, const std::vector<uint8_t> &state) {
     // Wasmtime keeps its compile cache under HOME, which Android apps don't have.
     setenv("HOME", cacheDir, 1);
     // The time limit stops a runaway plugin from hanging the audio thread.
@@ -108,10 +121,31 @@ bool PluginHost::load(const char *path, const char *cacheDir, double sampleRate)
     channels_ = info.channel_count;
 
     readParams();
+    state_ = static_cast<const clap_plugin_state_t *>(plugin_->get_extension(plugin_, CLAP_EXT_STATE));
+    bool restored = false;
+    if (state_ && !state.empty()) {
+        Reader reader{state};
+        const clap_istream_t stream{&reader, supply};
+        restored = state_->load(plugin_, &stream);  // one it does not understand leaves it as it was
+    }
     active_ = plugin_->activate(plugin_, sampleRate, 1, kMaxFrames);
     if (!active_) return fail("the plugin did not activate");
     page_ = static_cast<const clap_plugin_webview_t *>(plugin_->get_extension(plugin_, CLAP_EXT_WEBVIEW));
+    if (restored) settle();
     return true;
+}
+
+bool PluginHost::saveState(std::vector<uint8_t> &state) {
+    std::lock_guard<std::mutex> lock(main_);
+    state.clear();
+    const clap_ostream_t stream{&state, collect};
+    return active_ && state_ && state_->save(plugin_, &stream) && !state.empty();
+}
+
+void PluginHost::settle() {
+    float left[256], right[256];
+    for (int i = 0; i < 4; ++i) process(nullptr, 0, left, right, 256);
+    takeChanged();
 }
 
 void PluginHost::readParams() {

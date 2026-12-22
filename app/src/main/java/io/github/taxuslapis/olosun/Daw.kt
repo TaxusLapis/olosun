@@ -88,10 +88,12 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private val midi: MidiInput
 
     /** A plugin instance in memory: one per track. */
-    private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>, val view: AapView?) {
+    private class Loaded(val id: String, val handle: Long, val params: List<PluginParam>, val view: AapView?, restored: Boolean) {
         val since = SystemClock.elapsedRealtime()
         val page = Engine.pageUri(handle).isNotEmpty().also { Engine.pageClose(handle) }
-        val applied = DoubleArray(params.size) { params[it].preset.toDouble() }
+        // NaN: wherever its stored state put it, so the song's value has to be sent
+        val applied = DoubleArray(params.size) { if (restored) Double.NaN else params[it].preset.toDouble() }
+        var shown = false // its own screen was open since its state was last kept
     }
     private val pluginFiles = PluginFiles(File(app.filesDir, "plugins"))
     private val instances = mutableStateMapOf<Int, Loaded>() // by track id
@@ -124,6 +126,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     /** Takes over what the plugin turned on its own page; [keepTurned] makes it an edit. True if there was anything. */
     fun followPlugin(track: Track): Boolean {
         val plugin = instances[track.id] ?: return false
+        plugin.shown = true
         val changed = Engine.pluginChanged(plugin.handle)
         for (i in changed.indices step 2) {
             val index = changed[i].toInt()
@@ -139,6 +142,20 @@ class Daw(app: Application) : AndroidViewModel(app) {
         if (turned.isEmpty()) return
         edit(::withTurned)
         turned.clear()
+    }
+
+    /** Stores what plugins remember beyond their knobs; only their own screens can change that. */
+    fun keepStates() = instances.forEach { (track, plugin) ->
+        if (!plugin.shown) return@forEach
+        plugin.shown = false
+        val handle = Engine.sharePlugin(plugin.handle)
+        val name = project
+        // on the thread that loads plugins, so that one loaded later finds it
+        loader.execute {
+            runCatching { Engine.pluginState(handle)?.let { store.saveState(name, track, plugin.id, it) } }
+                .onFailure { Log.e("Olosun", "cannot keep the state of ${plugin.id}", it) }
+            Engine.freePlugin(handle)
+        }
     }
 
     /** null while the synth loads, empty when ready, otherwise what went wrong. */
@@ -179,6 +196,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
     }
 
     private fun show(name: String, loaded: Song) {
+        keepStates()
         stop()
         releaseAll()
         stepNotes.clear()
@@ -372,9 +390,11 @@ class Daw(app: Application) : AndroidViewModel(app) {
         loads++
         loader.execute {
             var error = "no audio"
+            val state = runCatching { store.loadState(from, track.id, ref.id) }
+                .onFailure { Log.w("Olosun", "cannot read the state of ${ref.name}", it) }.getOrNull()
             val handle = runCatching {
-                if (installed) AapPlugins.load(app, ref.id)
-                else Engine.loadPlugin(pluginFiles.folder(ref.id).path, app.cacheDir.path)
+                if (installed) AapPlugins.load(app, ref.id, state)
+                else Engine.loadPlugin(pluginFiles.folder(ref.id).path, app.cacheDir.path, state)
             }.onFailure { error = it.toString() }.getOrDefault(0L)
             if (handle != 0L) error = Engine.pluginError(handle)
             val params = if (error.isEmpty()) {
@@ -398,7 +418,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
                 } else {
                     asked.remove(track.id to ref.id)
                     Log.i("Olosun", "plugin ready: ${ref.name}, ${params.size} knobs")
-                    instances.put(track.id, Loaded(ref.id, handle, params, view))?.let { Engine.freePlugin(it.handle) }
+                    instances.put(track.id, Loaded(ref.id, handle, params, view, state != null))?.let { Engine.freePlugin(it.handle) }
                     sentTracks.fill(null)
                     sync()
                 }
@@ -474,7 +494,13 @@ class Daw(app: Application) : AndroidViewModel(app) {
     }
 
     fun addPluginTrack(ref: PluginRef) {
+        // an undone track may have had the same number; the new one starts fresh
+        val id = song.addTrack(ref.name, Kind.PLUGIN).tracks.last().id
+        val name = project
+        loader.execute { store.dropState(name, id) }
+        val old = instances.remove(id)
         edit { it.addTrack(ref.name, Kind.PLUGIN).let { s -> s.updateTrack(s.tracks.last().id) { t -> t.copy(plugin = ref) } } }
+        old?.let { Engine.freePlugin(it.handle) }
         trackId = song.tracks.last().id
         clipId = 0
     }
@@ -831,6 +857,7 @@ class Daw(app: Application) : AndroidViewModel(app) {
         midi.close()
         releaseAll()
         AapPlugins.gone = {}
+        keepStates()
         loader.shutdown()
         instances.values.forEach { Engine.freePlugin(it.handle) }
         disk.shutdown()

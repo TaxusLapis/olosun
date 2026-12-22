@@ -38,13 +38,13 @@ object AapPlugins {
         ?.let { AapView(it.packageName, it.pluginId!!, Engine.aapInstance(handle)) }
 
     /** Starts the plugin's app if need be; slow. A handle as from [Engine.loadPlugin]. */
-    @Synchronized fun load(context: Context, id: String): Long {
+    @Synchronized fun load(context: Context, id: String, state: ByteArray? = null): Long {
         val plugin = installed(context).first { AAP_PREFIX + it.pluginId == id }
         val client = client ?: Client(context).also {
             client = it
             it.onDisconnectingListeners += { app -> gone(app.serviceInfo.plugins.map { p -> AAP_PREFIX + p.pluginId }.toSet()) }
         }
         runBlocking { client.connectToPluginService(plugin.packageName) }
-        return Engine.loadAap(client.handle, plugin.pluginId!!)
+        return Engine.loadAap(client.handle, plugin.pluginId!!, state)
     }
 }

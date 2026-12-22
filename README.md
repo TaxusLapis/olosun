@@ -12,7 +12,7 @@ Plugins tried on a tablet are listed in [catalog.json](catalog.json); the app re
 catalog is opened and only accepts the listed bytes.
 
 Instruments of other installed apps (AAP, Audio Plugins For Android) are listed in the same place, with their
-own view or plain knobs. `scripts/aap-test.sh` plays one on the connected device.
+own view or plain knobs. What a plugin remembers beyond its knobs is kept with the song. `scripts/aap-test.sh` plays one on the connected device.
 
 ## Build
 

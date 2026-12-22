@@ -197,7 +197,27 @@ class ProjectStore(private val folder: File) {
 
     // shortcut: waves of deleted or changed sounds stay on disk; clean up if the folder ever grows large
     private fun waveFile(id: String) = File(folder, "waves/$id.f32")
-    fun delete(name: String): Boolean = file(name).delete()
+    fun delete(name: String): Boolean = file(name).delete().also { if (it) states(name).deleteRecursively() }
+
+    private fun states(name: String) = File(folder, "states/${file(name).nameWithoutExtension}")
+
+    /** What the plugin on a track remembers beyond its knobs. It is not part of the song, so undo leaves it alone. */
+    fun saveState(name: String, track: Int, plugin: String, state: ByteArray) {
+        val dir = states(name)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot create $dir")
+        val temp = File(dir, "$track.tmp")
+        temp.writeBytes("$plugin\n".toByteArray() + state)
+        Files.move(temp.toPath(), File(dir, "$track").toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /** null if there is none, or only one of another plugin that was on the track before. */
+    fun loadState(name: String, track: Int, plugin: String): ByteArray? {
+        val stored = File(states(name), "$track").takeIf { it.isFile }?.readBytes() ?: return null
+        val head = "$plugin\n".toByteArray()
+        return stored.takeIf { it.size > head.size && it.copyOf(head.size).contentEquals(head) }?.copyOfRange(head.size, stored.size)
+    }
+
+    fun dropState(name: String, track: Int) { File(states(name), "$track").delete() }
 
     /** Written beside the old file first, so a crash never leaves half a project. */
     fun save(name: String, song: Song) {
