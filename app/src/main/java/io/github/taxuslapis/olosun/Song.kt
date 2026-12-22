@@ -56,6 +56,10 @@ data class Song(
 )
 
 fun Song.track(id: Int) = tracks.firstOrNull { it.id == id }
+/** The track to select once [before] became this song: the same one, or if it is gone the one now in its place. */
+fun Song.selected(trackId: Int, before: Song): Track? = track(trackId)
+    ?: tracks.getOrNull(before.tracks.indexOfFirst { it.id == trackId }.coerceAtMost(tracks.lastIndex).coerceAtLeast(0))
+
 fun Song.clip(trackId: Int, clipId: Int) = track(trackId)?.clips?.firstOrNull { it.id == clipId }
 
 fun Song.updateTrack(id: Int, change: (Track) -> Track) =

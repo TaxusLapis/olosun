@@ -248,11 +248,27 @@ class Daw(app: Application) : AndroidViewModel(app) {
     private fun publish() {
         preview = null
         // held keys know their instrument by its place; let them go before the tracks move
-        if (history.song.tracks.map { it.id } != song.tracks.map { it.id }) releaseAll()
+        val moved = history.song.tracks.map { it.id } != song.tracks.map { it.id }
+        if (moved) releaseAll()
+        val before = song
         song = history.song
+        if (moved) tracksMoved(before)
         canUndo = history.canUndo
         canRedo = history.canRedo
         sync()
+    }
+
+    private fun tracksMoved(before: Song) {
+        if (song.track(trackId) == null) {
+            val track = song.selected(trackId, before)
+            trackId = track?.id ?: 0
+            clipId = track?.clips?.firstOrNull()?.id ?: 0
+        }
+        // a plugin that failed may be tried again when its track comes back
+        if (!loadingPlugin) asked.removeAll { song.track(it.first) == null }
+        if ((problem == R.string.aap_failed || problem == R.string.plugin_failed) &&
+            song.tracks.none { it.kind == Kind.PLUGIN && it.id !in instances }
+        ) problem = null
     }
 
     private fun save() {

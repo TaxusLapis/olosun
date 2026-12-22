@@ -128,4 +128,14 @@ class SongTest {
         val broken = Song().toJson().put("loop", JSONObject().put("start", 500).put("end", 100).put("on", true))
         assertNull(songFromJson(broken).loop)
     }
+
+    @Test fun aLostTrackHandsTheSelectionToItsNeighbour() {
+        val one = Song().copy(tracks = emptyList()).addTrack("a", Kind.INSTRUMENT)
+        val three = one.addTrack("b", Kind.DRUMS).addTrack("c", Kind.INSTRUMENT)
+        val (a, b, c) = three.tracks.map { it.id }
+        assertEquals(b, three.selected(b, one)?.id)
+        assertEquals(a, one.selected(c, three)?.id)
+        assertEquals(c, three.copy(tracks = three.tracks.filter { it.id != b }).selected(b, three)?.id)
+        assertEquals(null, one.copy(tracks = emptyList()).selected(a, one))
+    }
 }
